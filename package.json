@@ -6,7 +6,8 @@
   "description": "A review space for prototypes published from coding agents through MCP.",
   "scripts": {
     "start": "node server.mjs",
-    "mcp": "node mcp-server.mjs"
+    "mcp": "node mcp-server.mjs",
+    "create-token": "node scripts/create-api-token.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -1732,6 +1732,21 @@ h1 {
 }
 .connect-command { margin: 12px 0 0; padding: 12px; overflow: auto; }
 #codex-config { display: block; min-height: 138px; padding: 12px; resize: vertical; }
+.connect-label { display: block; margin: 14px 0 6px; color: var(--ink, #172033); font-size: 12px; font-weight: 650; }
+.connect-token-row { display: flex; align-items: stretch; gap: 8px; }
+.connect-token-row input {
+  min-width: 0;
+  flex: 1;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line, #e0e4ed);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: var(--ink, #172033);
+  font: 13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.connect-token-row input:focus-visible { outline: 3px solid rgba(49, 97, 245, .22); border-color: var(--blue, #3161f5); }
+.connect-token-row .btn { margin-top: 0; flex: none; }
 .connect-step .btn { margin-top: 10px; }
 .connect-hint { margin-bottom: 0 !important; font-size: 12px !important; }
 .connect-hint code { padding: 2px 5px; border-radius: 5px; background: var(--line, #e7eaf0); color: inherit; }
@@ -1755,6 +1770,8 @@ h1 {
   .connect-wrap { padding: 12px; }
   .connect-card { padding: 20px; border-radius: 18px; }
   .connect-grid { grid-template-columns: 1fr; }
+  .connect-token-row { flex-direction: column; }
+  .connect-token-row .btn { justify-content: center; }
   .connect-warning { display: block; }
   .connect-warning span { display: block; margin-top: 5px; }
 }

@@ -318,20 +318,26 @@ npm start</code></pre>
       <div class="connect-step">
         <span class="step-n">02</span>
         <div>
-          <b>Register the MCP server in Codex</b>
-          <p>Paste this into your Codex config file, then restart Codex.</p>
-          <textarea id="codex-config" readonly rows="6" spellcheck="false" aria-label="Codex MCP server configuration">[mcp_servers.showspace]
+          <b>Connect your API token and register MCP</b>
+          <p>Create a ShowSpace token from your Supabase user, paste it here, then copy the updated Codex configuration.</p>
+          <label class="connect-label" for="api-token">ShowSpace API token</label>
+          <div class="connect-token-row">
+            <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="ss_live_…" aria-describedby="api-token-hint">
+            <button class="btn btn-secondary" id="save-api-token" type="button">Save for this tab</button>
+          </div>
+          <p class="connect-hint" id="api-token-hint">The token is kept in this browser tab and added to the MCP config. Do not paste your Supabase secret or service role key here.</p>
+          <textarea id="codex-config" readonly rows="7" spellcheck="false" aria-label="Codex MCP server configuration">[mcp_servers.showspace]
 command = "node"
 args = ["C:/Users/Admin/.codex/worktrees/ShowSpace/mcp-server.mjs"]
-env = { SHOWSPACE_API_URL = "http://127.0.0.1:4173/api/prototypes" }</textarea>
+env = { SHOWSPACE_API_URL = "http://127.0.0.1:4173/api/prototypes", SHOWSPACE_API_TOKEN = "" }</textarea>
           <button class="btn btn-secondary" id="copy-codex-config" type="button">Copy MCP config</button>
-          <p class="connect-hint">Codex’s config is usually at <code>%USERPROFILE%\.codex\config.toml</code>. Add this server entry without replacing your other settings.</p>
+          <p class="connect-hint">Codex’s config is usually at <code>%USERPROFILE%\.codex\config.toml</code>. Add this server entry without replacing your other settings. On the hosted ShowSpace site, the API URL uses that site’s HTTPS origin.</p>
         </div>
       </div>
     </div>
     <div class="connect-warning">
-      <b>Local link limitation</b>
-      <span>For your boss to open a link on another device, ShowSpace needs a public HTTPS deployment and persistent storage. This local setup keeps prototypes on this computer.</span>
+      <b>Keep credentials private</b>
+      <span>The browser and Codex need only a ShowSpace API token. Keep the Supabase secret key in server environment settings; never put it in Codex config or a shared prototype.</span>
     </div>
     <p class="connect-status" id="connect-status" role="status">The MCP tool accepts prototype HTML from Codex; it does not upload or read your source files.</p>
   </section>

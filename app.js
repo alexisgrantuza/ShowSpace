@@ -27,6 +27,8 @@
   const openTabBtn = $("#open-tab");
   const connectWrap = $("#connect-wrap");
   const codexConfig = $("#codex-config");
+  const apiTokenInput = $("#api-token");
+  const API_TOKEN_KEY = "showspaceApiToken";
 
   const MAX_BYTES = 300 * 1024;
 
@@ -35,6 +37,34 @@
   let device = "desktop";
   let lastFocus = null;
   let toastTimer;
+
+  function getApiToken() {
+    try {
+      return sessionStorage.getItem(API_TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function apiHeaders(json = false) {
+    const headers = {};
+    if (json) headers["content-type"] = "application/json";
+    const token = getApiToken();
+    if (token) headers.authorization = "Bearer " + token;
+    return headers;
+  }
+
+  function updateCodexConfig(token = getApiToken()) {
+    const apiUrl = location.origin + "/api/prototypes";
+    const escapedUrl = apiUrl.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const escapedToken = token.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    codexConfig.value = [
+      "[mcp_servers.showspace]",
+      'command = "node"',
+      'args = ["C:/Users/Admin/.codex/worktrees/ShowSpace/mcp-server.mjs"]',
+      `env = { SHOWSPACE_API_URL = "${escapedUrl}", SHOWSPACE_API_TOKEN = "${escapedToken}" }`
+    ].join("\n");
+  }
 
   /* ----------------------------------------------------------
      Demo prototypes (self-contained, previewed in the sandbox)
@@ -431,7 +461,7 @@
   async function publishPrototype(name, html, details = {}) {
     const response = await fetch("/api/prototypes", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: apiHeaders(true),
       body: JSON.stringify({
         title: name,
         project: details.project || "Local project",
@@ -459,7 +489,7 @@
       current.publishedId = saved.id;
       if (current.plate) current.plate.dataset.prototypeId = saved.id;
       markShared(current.plate, saved.reviewUrl);
-      statusEl.textContent = "Published to ShowSpace. Anyone who can reach this server can open the link.";
+      statusEl.textContent = "Published to ShowSpace. Anyone with this link can open it.";
       say("Prototype published. Copy the ShowSpace review link to send.");
     } catch (error) {
       statusEl.textContent = error.message || "Could not publish this prototype.";
@@ -522,7 +552,7 @@
 
   async function loadPublishedPrototypes() {
     try {
-      const response = await fetch("/api/prototypes", { cache: "no-store" });
+      const response = await fetch("/api/prototypes", { cache: "no-store", headers: apiHeaders() });
       if (!response.ok) return;
       const records = await response.json();
       records.slice().reverse().forEach((record) => {
@@ -643,6 +673,8 @@
 
   $("#connect-codex").addEventListener("click", () => {
     lastFocus = document.activeElement;
+    apiTokenInput.value = getApiToken();
+    updateCodexConfig();
     connectWrap.classList.add("on");
     document.body.style.overflow = "hidden";
     app.inert = true;
@@ -660,6 +692,26 @@
   $("#connect-close").addEventListener("click", closeCodexSetup);
   connectWrap.addEventListener("click", (event) => {
     if (event.target === connectWrap) closeCodexSetup();
+  });
+
+  $("#save-api-token").addEventListener("click", () => {
+    const token = apiTokenInput.value.trim();
+    if (token && !/^ss_live_[A-Za-z0-9_-]{40,}$/.test(token)) {
+      $("#connect-status").textContent = "That token format does not look right. Paste a ShowSpace token beginning with ss_live_.";
+      return;
+    }
+    try {
+      if (token) sessionStorage.setItem(API_TOKEN_KEY, token);
+      else sessionStorage.removeItem(API_TOKEN_KEY);
+    } catch {
+      $("#connect-status").textContent = "This browser could not store the token for the current tab.";
+      return;
+    }
+    updateCodexConfig(token);
+    $("#connect-status").textContent = token
+      ? "Token saved for this tab. Copy the updated config into Codex, then restart the MCP server."
+      : "Token cleared from this tab. Local ShowSpace can still be used without a token.";
+    loadPublishedPrototypes();
   });
 
   $("#copy-codex-config").addEventListener("click", async () => {

@@ -28,9 +28,14 @@ Open http://localhost:4173 in a browser. Published prototypes are stored under `
 4. Codex can use `publish_prototype` to save a prototype and return a review URL, or `list_prototypes` to see what is already in this ShowSpace instance.
 
 The MCP server sends the HTML Codex creates to the ShowSpace API. It does not read or upload project files itself.
+For local-only use, the API token can be omitted. The hosted API requires a ShowSpace API token; it never accepts the Supabase secret or service role key from the browser or MCP client.
 
 ## Files
 
+- `api/prototypes/` — hosted Vercel API functions for authenticated publishing and public review links.
+- `lib/prototype-store.mjs` — server-only Supabase REST access and validation.
+- `supabase/migrations/` — RLS-protected ShowSpace schema.
+- `scripts/create-api-token.mjs` — one-time personal MCP token creation.
 - `index.html` — ShowSpace workspace shell, prototype grid, review dialog, and sharing sheet.
 - `styles.css` — design tokens, light and dark themes, miniature thumbnails, dialog, and responsive layout.
 - `app.js` — gallery state, uploads, MCP connection help, published prototype loading, preview dialog, and keyboard/focus handling.
@@ -46,7 +51,7 @@ The MCP server sends the HTML Codex creates to the ShowSpace API. It does not re
 - Include CSS and JavaScript inside the HTML file. Multi-file bundles and ZIP uploads are not included yet.
 - Prototype HTML is limited to 300 KB. Anyone who receives a published link can view it. Do not publish private source or customer data.
 - Local links use `localhost`, so they work only on the computer running ShowSpace. A reviewer on another device needs a public HTTPS deployment.
-- This local MVP stores data in files and binds only to `127.0.0.1`. It is not configured for public deployment or shared team access. Public hosting needs persistent storage, deployment configuration, and access/rate controls.
+- The local `npm start` server stores data in files and binds only to `127.0.0.1`. The Vercel API functions use Supabase when deployed with server environment variables.
 - The preview iframe is sandboxed (`allow-scripts` only) away from the ShowSpace page.
 
 ## Bundled prototype
@@ -55,3 +60,39 @@ The MCP server sends the HTML Codex creates to the ShowSpace API. It does not re
 - The same Contact and Company details prototype is bundled in the gallery for review.
 
 The browser share-link fragment from the original static prototype remains readable for existing links. New links are backed by the ShowSpace API.
+
+## Supabase-backed hosting
+
+The `codex/hosted-publishing` branch includes the first hosted persistence layer. It keeps the static ShowSpace interface and adds Vercel API functions backed by Supabase Postgres. Prototype HTML is stored in `showspace_prototypes`; private MCP API tokens are stored as SHA-256 hashes in `showspace_api_tokens`. Both tables have RLS enabled and direct `anon`/`authenticated` table grants revoked. Public review pages are served through the API only for active, unexpired prototype IDs.
+
+### Prepare a Supabase project
+
+Use a **separate Supabase project for ShowSpace**. Do not reuse Moonbreak CRM's database. In the Supabase SQL editor, run `supabase/migrations/20261222125400_create_showspace_tables.sql`. Create or invite the creator account in Supabase Auth, then copy that user's UUID from the Auth user list.
+
+Set these server-only environment variables in the Vercel project for Preview and Production:
+
+- `SUPABASE_URL` — the ShowSpace project's URL.
+- `SUPABASE_SECRET_KEY` — the server-only `sb_secret_…` key. Never add it to HTML, browser JavaScript, Codex config, or a shared prototype. The legacy `SUPABASE_SERVICE_ROLE_KEY` name is also accepted for older JWT-style keys.
+- `SHOWSPACE_PUBLIC_URL` — optional production HTTPS origin. Preview links use the deployment request host.
+
+Connect the `appquant/ShowSpace` repository to Vercel with the project root at the repository root. The static site is served from the root and API functions are under `api/`. Keep Production tracking `main`; feature branches should get Preview deployments.
+
+### Create a Codex API token
+
+In PowerShell, set the Supabase URL and secret key in the current shell, then mint a token for the creator's Auth UUID:
+
+```powershell
+$env:SUPABASE_URL = "https://your-project-ref.supabase.co"
+$env:SUPABASE_SECRET_KEY = "<server-only sb_secret_ key>"
+npm run create-token -- "<auth-user-uuid>" "Codex desktop"
+```
+
+The command prints a token once and stores only its hash in Supabase. Add the token to the Codex MCP config as `SHOWSPACE_API_TOKEN`; paste it into ShowSpace's Connect Codex panel to load your prototype list and publish through the page. The browser keeps it in session storage for the current tab. You can revoke an individual prototype link with the MCP `revoke_prototype` tool. To revoke a Codex API token, use its printed ID in Supabase:
+
+```sql
+update public.showspace_api_tokens
+set revoked_at = now()
+where id = '<token-id>' and revoked_at is null;
+```
+
+The local `npm start` server continues to use its existing file store and does not connect to Supabase. Hosted persistence can only be exercised after the migration is applied and the three Vercel environment variables are set.
