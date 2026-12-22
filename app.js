@@ -55,15 +55,20 @@
   }
 
   function updateCodexConfig(token = getApiToken()) {
-    const apiUrl = location.origin + "/api/prototypes";
-    const escapedUrl = apiUrl.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-    const escapedToken = token.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-    codexConfig.value = [
+    const mcpUrl = location.origin + "/mcp";
+    const escapedUrl = mcpUrl.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    const lines = [
       "[mcp_servers.showspace]",
-      'command = "node"',
-      'args = ["C:/Users/Admin/.codex/worktrees/ShowSpace/mcp-server.mjs"]',
-      `env = { SHOWSPACE_API_URL = "${escapedUrl}", SHOWSPACE_API_TOKEN = "${escapedToken}" }`
-    ].join("\n");
+      `url = "${escapedUrl}"`
+    ];
+    if (token) {
+      const escapedToken = token.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      lines.push(`http_headers = { Authorization = "Bearer ${escapedToken}" }`);
+    } else if (!isLocal) {
+      lines.push('bearer_token_env_var = "SHOWSPACE_API_TOKEN"');
+    }
+    codexConfig.value = lines.join("\n");
   }
 
   /* ----------------------------------------------------------
@@ -709,7 +714,7 @@
     }
     updateCodexConfig(token);
     $("#connect-status").textContent = token
-      ? "Token saved for this tab. Copy the updated config into Codex, then restart the MCP server."
+      ? "Token saved for this tab. Copy the MCP config into Codex, then restart Codex."
       : "Token cleared from this tab. Local ShowSpace can still be used without a token.";
     loadPublishedPrototypes();
   });

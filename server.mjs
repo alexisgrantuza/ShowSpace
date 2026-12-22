@@ -1,11 +1,16 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createShowSpaceMcpHandler } from "./lib/mcp-http.mjs";
+import {
+  sendWebResponse,
+  toWebRequest
+} from "./lib/node-http-adapter.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(ROOT, "data", "prototypes");
+const DATA_DIR = process.env.SHOWSPACE_DATA_DIR || path.join(ROOT, "data", "prototypes");
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4173);
 const MAX_HTML_BYTES = 300 * 1024;
@@ -98,6 +103,80 @@ async function listRecords() {
   return records.filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+function validatePrototype(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { status: 400, error: "Request body must be a JSON object." };
+  }
+
+  const title = typeof payload.title === "string" ? payload.title.trim() : "";
+  const project = typeof payload.project === "string" ? payload.project.trim() : "Codex project";
+  const description = typeof payload.description === "string" ? payload.description.trim() : "";
+  const html = typeof payload.html === "string" ? payload.html : "";
+
+  if (!title || title.length > 120) {
+    return { status: 400, error: "Title is required and must be 120 characters or fewer." };
+  }
+  if (project.length > 120 || description.length > 500) {
+    return { status: 400, error: "Project and description are too long." };
+  }
+  if (!html || Buffer.byteLength(html, "utf8") > MAX_HTML_BYTES) {
+    return { status: 413, error: "Prototype HTML is required and must be 300 KB or smaller." };
+  }
+  if (!/<html[\s>]/i.test(html) && !/<!doctype html/i.test(html)) {
+    return { status: 400, error: "Prototype must contain a complete HTML document." };
+  }
+  return { value: { title, project: project || "Codex project", description, html } };
+}
+
+async function savePrototype(input) {
+  const record = {
+    id: randomUUID(),
+    title: input.title,
+    project: input.project || "Codex project",
+    description: input.description,
+    html: input.html,
+    createdAt: new Date().toISOString()
+  };
+  const temporary = path.join(DATA_DIR, record.id + ".tmp");
+  const destination = path.join(DATA_DIR, record.id + ".json");
+  await writeFile(temporary, JSON.stringify(record), { flag: "wx" });
+  await rename(temporary, destination);
+  return metadata(record);
+}
+
+function localError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+// Backend for the local /mcp endpoint, matching the shape used by lib/mcp-tools.mjs.
+const localMcpBackend = {
+  publish: async (input) => {
+    const result = validatePrototype(input);
+    if (result.error) throw localError(result.status, result.error);
+    return savePrototype(result.value);
+  },
+  list: async () => (await listRecords()).map(metadata),
+  revoke: async (id) => {
+    if (!validId(id)) throw localError(404, "Prototype not found.");
+    try {
+      await unlink(path.join(DATA_DIR, id + ".json"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      throw localError(404, "Prototype not found.");
+    }
+    return { id, revoked: true };
+  }
+};
+
+async function handleMcp(request, response) {
+  const webRequest = await toWebRequest(request);
+  const mcpHandler = createShowSpaceMcpHandler({ backend: localMcpBackend });
+  const webResponse = await mcpHandler.fetch(webRequest);
+  await sendWebResponse(response, webResponse);
+}
+
 async function handleApi(request, response, pathname) {
   if (pathname === "/api/health" && request.method === "GET") {
     sendJson(response, 200, { ok: true, name: "ShowSpace" });
@@ -119,46 +198,13 @@ async function handleApi(request, response, pathname) {
       return;
     }
 
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      sendJson(response, 400, { error: "Request body must be a JSON object." });
+    const validation = validatePrototype(payload);
+    if (validation.error) {
+      sendJson(response, validation.status, { error: validation.error });
       return;
     }
-
-    const title = typeof payload.title === "string" ? payload.title.trim() : "";
-    const project = typeof payload.project === "string" ? payload.project.trim() : "Codex project";
-    const description = typeof payload.description === "string" ? payload.description.trim() : "";
-    const html = typeof payload.html === "string" ? payload.html : "";
-
-    if (!title || title.length > 120) {
-      sendJson(response, 400, { error: "Title is required and must be 120 characters or fewer." });
-      return;
-    }
-    if (project.length > 120 || description.length > 500) {
-      sendJson(response, 400, { error: "Project and description are too long." });
-      return;
-    }
-    if (!html || Buffer.byteLength(html, "utf8") > MAX_HTML_BYTES) {
-      sendJson(response, 413, { error: "Prototype HTML is required and must be 300 KB or smaller." });
-      return;
-    }
-    if (!/<html[\s>]/i.test(html) && !/<!doctype html/i.test(html)) {
-      sendJson(response, 400, { error: "Prototype must contain a complete HTML document." });
-      return;
-    }
-
-    const record = {
-      id: randomUUID(),
-      title,
-      project: project || "Codex project",
-      description,
-      html,
-      createdAt: new Date().toISOString()
-    };
-    const temporary = path.join(DATA_DIR, record.id + ".tmp");
-    const destination = path.join(DATA_DIR, record.id + ".json");
-    await writeFile(temporary, JSON.stringify(record), { flag: "wx" });
-    await rename(temporary, destination);
-    sendJson(response, 201, metadata(record));
+    const record = await savePrototype(validation.value);
+    sendJson(response, 201, record);
     return;
   }
 
@@ -170,6 +216,19 @@ async function handleApi(request, response, pathname) {
       return;
     }
     sendJson(response, 200, { ...metadata(record), html: record.html });
+    return;
+  }
+
+  if (match && request.method === "DELETE") {
+    const revoked = await localMcpBackend.revoke(match[1]).catch((error) => {
+      if (error.status === 404) return null;
+      throw error;
+    });
+    if (!revoked) {
+      sendJson(response, 404, { error: "Prototype not found." });
+      return;
+    }
+    sendJson(response, 200, revoked);
     return;
   }
 
@@ -201,6 +260,10 @@ async function serveStatic(response, pathname) {
 const server = http.createServer(async (request, response) => {
   try {
     const url = new URL(request.url || "/", "http://" + HOST + ":" + PORT);
+    if (url.pathname === "/mcp") {
+      await handleMcp(request, response);
+      return;
+    }
     if (url.pathname.startsWith("/api/")) {
       await handleApi(request, response, url.pathname);
       return;

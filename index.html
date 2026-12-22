@@ -308,30 +308,26 @@
       <div class="connect-step">
         <span class="step-n">01</span>
         <div>
-          <b>Start ShowSpace</b>
-          <p>In the ShowSpace project folder, run these commands and leave the server open.</p>
-          <pre class="connect-command"><code>cd C:\Users\Admin\.codex\worktrees\ShowSpace
-npm install
-npm start</code></pre>
-        </div>
-      </div>
-      <div class="connect-step">
-        <span class="step-n">02</span>
-        <div>
-          <b>Connect your API token and register MCP</b>
-          <p>Create a ShowSpace token from your Supabase user, paste it here, then copy the updated Codex configuration.</p>
+          <b>Connect your API token</b>
+          <p>For the hosted ShowSpace site, create a ShowSpace token from your Supabase user, paste it here, then copy the MCP config. Local ShowSpace can skip the token.</p>
           <label class="connect-label" for="api-token">ShowSpace API token</label>
           <div class="connect-token-row">
             <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="ss_live_…" aria-describedby="api-token-hint">
             <button class="btn btn-secondary" id="save-api-token" type="button">Save for this tab</button>
           </div>
           <p class="connect-hint" id="api-token-hint">The token is kept in this browser tab and added to the MCP config. Do not paste your Supabase secret or service role key here.</p>
-          <textarea id="codex-config" readonly rows="7" spellcheck="false" aria-label="Codex MCP server configuration">[mcp_servers.showspace]
-command = "node"
-args = ["C:/Users/Admin/.codex/worktrees/ShowSpace/mcp-server.mjs"]
-env = { SHOWSPACE_API_URL = "http://127.0.0.1:4173/api/prototypes", SHOWSPACE_API_TOKEN = "" }</textarea>
+        </div>
+      </div>
+      <div class="connect-step">
+        <span class="step-n">02</span>
+        <div>
+          <b>Register the ShowSpace MCP server in Codex</b>
+          <p>Paste this into your Codex config file, then restart Codex. Codex connects to ShowSpace’s hosted MCP endpoint directly, with no local script to run.</p>
+          <textarea id="codex-config" readonly rows="6" spellcheck="false" aria-label="Codex MCP server configuration">[mcp_servers.showspace]
+url = "http://127.0.0.1:4173/mcp"
+bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
           <button class="btn btn-secondary" id="copy-codex-config" type="button">Copy MCP config</button>
-          <p class="connect-hint">Codex’s config is usually at <code>%USERPROFILE%\.codex\config.toml</code>. Add this server entry without replacing your other settings. On the hosted ShowSpace site, the API URL uses that site’s HTTPS origin.</p>
+          <p class="connect-hint">Codex’s config is usually at <code>%USERPROFILE%\.codex\config.toml</code>. Add this server entry without replacing your other settings. When using ShowSpace locally, keep <code>npm start</code> running; no API token is needed and the local server exposes the same <code>/mcp</code> endpoint.</p>
         </div>
       </div>
     </div>

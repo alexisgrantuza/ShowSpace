@@ -1,5 +1,6 @@
 {
   "rewrites": [
-    { "source": "/p/:id", "destination": "/index.html" }
+    { "source": "/p/:id", "destination": "/index.html" },
+    { "source": "/mcp", "destination": "/api/mcp" }
   ]
 }

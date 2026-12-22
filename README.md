@@ -16,31 +16,62 @@ Open http://localhost:4173 in a browser. Published prototypes are stored under `
 
 ## Connect Codex
 
+Codex connects to ShowSpace over the remote MCP endpoint at `/mcp` (Streamable HTTP). No local MCP script or `npm install` is needed for the hosted site.
+
+### Hosted ShowSpace (recommended)
+
+1. Create a ShowSpace API token (see "Create a Codex API token" below).
+2. Open the hosted ShowSpace site, click **Connect Codex**, paste the token, and copy the generated config.
+3. Add the copied entry to `%USERPROFILE%\.codex\config.toml` and restart Codex:
+
+       [mcp_servers.showspace]
+       url = "https://showspace-two.vercel.app/mcp"
+       http_headers = { Authorization = "Bearer ss_live_…" }
+
+   To keep the token out of the config file, use `bearer_token_env_var = "SHOWSPACE_API_TOKEN"` instead of `http_headers` and set that environment variable before starting Codex. From the Codex CLI you can also register the server with:
+
+       codex mcp add showspace --url https://showspace-two.vercel.app/mcp --bearer-token-env-var SHOWSPACE_API_TOKEN
+
+4. Open the project you want Codex to prototype and ask it to create a self-contained HTML prototype and publish it to ShowSpace.
+5. Codex uses `publish_prototype` to save a prototype and return a review URL, `list_prototypes` to see what the connected token already published, and `revoke_prototype` to turn off a review link.
+
+The MCP tool sends the HTML Codex creates to ShowSpace. It does not read or upload project files itself.
+
+### Local ShowSpace (optional)
+
 1. Keep ShowSpace running with `npm start`.
-2. Add this server to `%USERPROFILE%\.codex\config.toml`, then restart Codex:
+2. Open `http://127.0.0.1:4173`, click **Connect Codex**, and copy the generated config. Local ShowSpace needs no token and exposes the same `/mcp` Streamable HTTP endpoint:
+
+       [mcp_servers.showspace]
+       url = "http://127.0.0.1:4173/mcp"
+
+3. Alternatively, use the stdio bridge if you prefer a local process:
 
        [mcp_servers.showspace]
        command = "node"
-       args = ["C:/Users/Admin/.codex/worktrees/ShowSpace/mcp-server.mjs"]
+       args = ["C:/path/to/ShowSpace/mcp-server.mjs"]
        env = { SHOWSPACE_API_URL = "http://127.0.0.1:4173/api/prototypes" }
 
-3. Open the project you want Codex to prototype and ask it to create a self-contained HTML prototype and publish it to ShowSpace.
-4. Codex can use `publish_prototype` to save a prototype and return a review URL, or `list_prototypes` to see what is already in this ShowSpace instance.
+Local prototypes are stored in `data/prototypes/` and the server binds only to `127.0.0.1`. The hosted API requires a ShowSpace API token and never accepts the Supabase secret or service role key from the browser or MCP client.
 
-The MCP server sends the HTML Codex creates to the ShowSpace API. It does not read or upload project files itself.
-For local-only use, the API token can be omitted. The hosted API requires a ShowSpace API token; it never accepts the Supabase secret or service role key from the browser or MCP client.
+OAuth sign-in for the hosted MCP endpoint is planned; until then it accepts the same `ss_live_` API tokens as the REST API.
 
 ## Files
 
 - `api/prototypes/` — hosted Vercel API functions for authenticated publishing and public review links.
+- `api/mcp.mjs` — hosted Streamable HTTP MCP endpoint, rewritten from `/mcp`.
 - `lib/prototype-store.mjs` — server-only Supabase REST access and validation.
+- `lib/mcp-tools.mjs` — shared MCP tool definitions used by the hosted `/mcp` endpoint and the stdio server.
+- `lib/mcp-http.mjs` — builds the authenticated, owner-scoped MCP server for each hosted request.
+- `lib/node-http-adapter.mjs` — Node request/response bridge for the web-standard MCP handler.
+- `tests/` — `node --test` coverage for the hosted `/mcp` endpoint and the local stdio server (`npm test`).
 - `supabase/migrations/` — RLS-protected ShowSpace schema.
 - `scripts/create-api-token.mjs` — one-time personal MCP token creation.
 - `index.html` — ShowSpace workspace shell, prototype grid, review dialog, and sharing sheet.
 - `styles.css` — design tokens, light and dark themes, miniature thumbnails, dialog, and responsive layout.
 - `app.js` — gallery state, uploads, MCP connection help, published prototype loading, preview dialog, and keyboard/focus handling.
-- `server.mjs` — local static app server and prototype storage API.
-- `mcp-server.mjs` — Codex MCP tools for publishing and listing prototypes.
+- `server.mjs` — local static app server, prototype storage API, and local `/mcp` endpoint (supports `SHOWSPACE_DATA_DIR` for tests).
+- `mcp-server.mjs` — optional stdio MCP bridge for local ShowSpace.
 - `package.json` — Node scripts and the official MCP server SDK dependencies.
 - `demo-contact.js` — the bundled Contact and Company details prototype HTML (generated from `public/prototypes/contact-company-details` on the `codex/share-contact-company-prototype` branch, with its screenshots re-encoded as AVIF so a share link stays under the URL limit).
 - `prototypes/contact-company-details.html` — the same prototype as a standalone file you can send directly or upload through ShowSpace.
