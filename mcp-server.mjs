@@ -3,9 +3,12 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
 
 const API_URL = process.env.SHOWSPACE_API_URL || "http://127.0.0.1:4173/api/prototypes";
+const API_TOKEN = process.env.SHOWSPACE_API_TOKEN || "";
 
 async function callApi(path, options) {
-  const response = await fetch(API_URL + path, options);
+  const headers = new Headers(options?.headers || {});
+  if (API_TOKEN) headers.set("authorization", "Bearer " + API_TOKEN);
+  const response = await fetch(API_URL + path, { ...options, headers });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(payload.error || "ShowSpace returned HTTP " + response.status + ".");
@@ -41,7 +44,7 @@ function createServer() {
         };
       } catch (error) {
         return {
-          content: [{ type: "text", text: "Could not publish to ShowSpace: " + error.message + " Make sure ShowSpace is running with npm start." }],
+          content: [{ type: "text", text: "Could not publish to ShowSpace: " + error.message + " Check SHOWSPACE_API_URL and SHOWSPACE_API_TOKEN in the MCP configuration." }],
           isError: true
         };
       }
@@ -52,7 +55,7 @@ function createServer() {
     "list_prototypes",
     {
       title: "List ShowSpace prototypes",
-      description: "List prototypes already published into the current local ShowSpace workspace.",
+      description: "List prototypes published by the connected ShowSpace API token.",
       inputSchema: z.object({})
     },
     async () => {
@@ -64,7 +67,32 @@ function createServer() {
         };
       } catch (error) {
         return {
-          content: [{ type: "text", text: "Could not read ShowSpace: " + error.message + " Make sure ShowSpace is running with npm start." }],
+          content: [{ type: "text", text: "Could not read ShowSpace: " + error.message + " Check SHOWSPACE_API_URL and SHOWSPACE_API_TOKEN in the MCP configuration." }],
+          isError: true
+        };
+      }
+    }
+  );
+
+  server.registerTool(
+    "revoke_prototype",
+    {
+      title: "Revoke a ShowSpace prototype link",
+      description: "Revoke a prototype owned by the connected ShowSpace API token so its public review link stops working.",
+      inputSchema: z.object({
+        id: z.string().uuid().describe("Prototype ID returned when the prototype was published.")
+      })
+    },
+    async ({ id }) => {
+      try {
+        await callApi("/" + encodeURIComponent(id), { method: "DELETE" });
+        return {
+          content: [{ type: "text", text: "Revoked the ShowSpace review link for prototype " + id + "." }],
+          structuredContent: { id, revoked: true }
+        };
+      } catch (error) {
+        return {
+          content: [{ type: "text", text: "Could not revoke the ShowSpace prototype: " + error.message }],
           isError: true
         };
       }
