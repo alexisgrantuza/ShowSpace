@@ -25,6 +25,8 @@
   const empty = $("#empty");
   const shareBtn = $("#share");
   const openTabBtn = $("#open-tab");
+  const connectWrap = $("#connect-wrap");
+  const codexConfig = $("#codex-config");
 
   const MAX_BYTES = 300 * 1024;
 
@@ -311,12 +313,14 @@
      Building a plate for an upload
      ---------------------------------------------------------- */
 
-  function addPlate(name, html) {
+  function addPlate(name, html, details = {}) {
     const article = document.createElement("article");
     article.className = "plate";
     article.dataset.owner = "mine";
     article.dataset.title = name;
     article.dataset.live = "true";
+    if (details.id) article.dataset.prototypeId = details.id;
+    if (details.reviewUrl) article.dataset.link = details.reviewUrl;
 
     article.innerHTML = [
       '<div class="view">',
@@ -347,11 +351,16 @@
     iframe.srcdoc = html;
     watchThumb(view);
 
-    article.querySelector(".title").addEventListener("click", () => openPreview(name, html, article));
-    article.querySelectorAll("[data-open]").forEach((btn) =>
-      btn.addEventListener("click", () => openPreview(name, html, article))
-    );
-    article.querySelector("[data-copy]").addEventListener("click", () => copyLinkFor(name, html, article));
+    const open = () => {
+      if (details.id) openStoredPrototype(details.id, article);
+      else openPreview(name, html, article);
+    };
+    article.querySelector(".title").addEventListener("click", open);
+    article.querySelectorAll("[data-open]").forEach((btn) => btn.addEventListener("click", open));
+    article.querySelector("[data-copy]").addEventListener("click", () => {
+      if (details.reviewUrl) copyExistingLink(details.reviewUrl);
+      else copyLinkFor(name, html, article);
+    });
 
     updateCounts();
     applyFilter();
@@ -380,27 +389,32 @@
     );
   }
 
-  function openPreview(name, html, plate) {
-    current = { name, html, plate: plate || null };
+  function openPreview(name, html, plate, isPublished = false) {
+    current = { name, html, plate: plate || null, published: isPublished };
     modalTitle.textContent = name;
     preview.srcdoc = html;
-    shareBtn.hidden = false;
+    shareBtn.hidden = isPublished;
+    openTabBtn.hidden = isPublished;
+    $("#close").hidden = isPublished;
 
     const existing = plate && plate.dataset.link;
-    linkInput.value = existing || "";
-    statusEl.textContent = existing
-      ? "This prototype already has a share link — copy it to send."
-      : "Your file stays in this browser until you create a link.";
+    linkInput.value = isPublished ? location.href : (existing || "");
+    statusEl.textContent = isPublished
+      ? "Anyone with this link can open the published prototype."
+      : (existing
+        ? "This prototype already has a share link — copy it to send."
+        : "Publish this prototype to create a review link.");
 
     setDevice("desktop");
     lastFocus = document.activeElement;
     overlay.classList.add("on");
     document.body.style.overflow = "hidden";
     app.inert = true;
-    $("#close").focus();
+    (isPublished ? $("#copy") : $("#close")).focus();
   }
 
   function closePreview() {
+    if (current && current.published) return;
     overlay.classList.remove("on");
     preview.srcdoc = "";
     document.body.style.overflow = "";
@@ -414,20 +428,42 @@
     lastFocus = null;
   }
 
+  async function publishPrototype(name, html, details = {}) {
+    const response = await fetch("/api/prototypes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: name,
+        project: details.project || "Local project",
+        description: details.description || "",
+        html
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result.error || "ShowSpace could not publish this prototype.");
+    }
+    return result;
+  }
+
   async function createLink() {
     if (!current) return;
+    if (current.plate && current.plate.dataset.link) {
+      linkInput.value = current.plate.dataset.link;
+      statusEl.textContent = "This prototype is already published to ShowSpace. Copy the review link to send it.";
+      return;
+    }
     try {
-      const url = await buildLink(current.name, current.html);
-      linkInput.value = url;
-      const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-      statusEl.textContent = localOnly
-        ? "This localhost link only works on this device. Host ShowSpace on HTTPS before sending it."
-        : "Anyone with this link can open the prototype without signing in.";
-      markShared(current.plate, url);
-      say("Share link created. Copy it to send to your reviewer.");
+      const saved = await publishPrototype(current.name, current.html);
+      linkInput.value = saved.reviewUrl;
+      current.publishedId = saved.id;
+      if (current.plate) current.plate.dataset.prototypeId = saved.id;
+      markShared(current.plate, saved.reviewUrl);
+      statusEl.textContent = "Published to ShowSpace. Anyone who can reach this server can open the link.";
+      say("Prototype published. Copy the ShowSpace review link to send.");
     } catch (error) {
-      statusEl.textContent = error.message || "Could not prepare a share link in this browser.";
-      say(error.message || "Could not create the share link.");
+      statusEl.textContent = error.message || "Could not publish this prototype.";
+      say(error.message || "Could not publish the prototype. Start ShowSpace with npm start.");
     }
   }
 
@@ -444,14 +480,88 @@
     updateCounts();
   }
 
-  async function copyLinkFor(name, html, plate) {
+  async function copyExistingLink(url) {
     try {
-      const url = await buildLink(name, html);
       await navigator.clipboard.writeText(url);
-      markShared(plate, url);
-      say("Share link copied to your clipboard.");
+      say("ShowSpace review link copied.");
     } catch (error) {
-      say(error.message || "Could not copy the link.");
+      linkInput.value = url;
+      linkInput.focus();
+      linkInput.select();
+      say("Press Ctrl+C (or Copy on iPhone) to copy the selected link.");
+    }
+  }
+
+  async function copyLinkFor(name, html, plate) {
+    if (plate && plate.dataset.link) {
+      await copyExistingLink(plate.dataset.link);
+      return;
+    }
+    try {
+      const saved = await publishPrototype(name, html);
+      if (plate) {
+        plate.dataset.prototypeId = saved.id;
+        markShared(plate, saved.reviewUrl);
+      }
+      await copyExistingLink(saved.reviewUrl);
+    } catch (error) {
+      say(error.message || "Could not publish this prototype. Start ShowSpace with npm start.");
+    }
+  }
+
+  async function openStoredPrototype(id, plate) {
+    try {
+      const response = await fetch("/api/prototypes/" + encodeURIComponent(id), { cache: "no-store" });
+      const record = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(record.error || "Prototype not found.");
+      openPreview(record.title, record.html, plate);
+    } catch (error) {
+      say(error.message || "Could not open this ShowSpace prototype.");
+    }
+  }
+
+  async function loadPublishedPrototypes() {
+    try {
+      const response = await fetch("/api/prototypes", { cache: "no-store" });
+      if (!response.ok) return;
+      const records = await response.json();
+      records.slice().reverse().forEach((record) => {
+        if (Array.from(grid.querySelectorAll(".plate")).some((plate) => plate.dataset.prototypeId === record.id)) return;
+        const title = record.title || "Codex prototype";
+        const previewHtml = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f7fc;color:#1c2841;font:600 22px/1.3 system-ui;padding:24px;text-align:center;box-sizing:border-box}small{display:block;margin-top:10px;color:#71809b;font-size:13px;font-weight:500}</style></head><body>" + escapeHtml(title) + "<small>Published in ShowSpace</small></body></html>";
+        const plate = addPlate(title, previewHtml, record);
+        const sub = plate.querySelector(".sub");
+        if (sub) sub.textContent = (record.project || "Codex project") + " · Published to ShowSpace";
+        const time = plate.querySelector(".time");
+        if (time) time.textContent = record.createdAt ? "Published " + new Date(record.createdAt).toLocaleDateString() : "Published to ShowSpace";
+        const pill = plate.querySelector(".pill");
+        if (pill) {
+          pill.className = "pill ok";
+          pill.textContent = "Published";
+        }
+      });
+      updateCounts();
+      applyFilter();
+    } catch {
+      // Static preview mode still works for the bundled examples.
+    }
+  }
+
+  async function loadPublishedRoute() {
+    const match = location.pathname.match(/^\/p\/([0-9a-f-]{36})\/?$/i);
+    if (!match) return false;
+    app.classList.add("viewer-only");
+    try {
+      const response = await fetch("/api/prototypes/" + encodeURIComponent(match[1]), { cache: "no-store" });
+      const record = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(record.error || "This prototype link is unavailable.");
+      document.title = record.title + " · ShowSpace";
+      openPreview(record.title || "Shared prototype", record.html, null, true);
+      return true;
+    } catch (error) {
+      app.classList.remove("viewer-only");
+      say(error.message || "Could not open this prototype.");
+      return false;
     }
   }
 
@@ -530,6 +640,39 @@
   });
 
   $("#share").addEventListener("click", createLink);
+
+  $("#connect-codex").addEventListener("click", () => {
+    lastFocus = document.activeElement;
+    connectWrap.classList.add("on");
+    document.body.style.overflow = "hidden";
+    app.inert = true;
+    $("#connect-close").focus();
+  });
+
+  function closeCodexSetup() {
+    connectWrap.classList.remove("on");
+    document.body.style.overflow = "";
+    app.inert = false;
+    if (lastFocus && typeof lastFocus.focus === "function") lastFocus.focus();
+    lastFocus = null;
+  }
+
+  $("#connect-close").addEventListener("click", closeCodexSetup);
+  connectWrap.addEventListener("click", (event) => {
+    if (event.target === connectWrap) closeCodexSetup();
+  });
+
+  $("#copy-codex-config").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(codexConfig.value);
+      $("#connect-status").textContent = "Copied. Add this entry to your Codex config, then restart Codex.";
+      say("Codex MCP configuration copied.");
+    } catch {
+      codexConfig.focus();
+      codexConfig.select();
+      $("#connect-status").textContent = "Press Ctrl+C (or Copy on iPhone) with the config selected.";
+    }
+  });
 
   $("#copy").addEventListener("click", async () => {
     if (!linkInput.value) {
@@ -645,16 +788,19 @@
   document.addEventListener("keydown", (event) => {
     const overlayOpen = overlay.classList.contains("on");
     const sheetOpen = sheetWrap.classList.contains("on");
+    const codexSetupOpen = connectWrap.classList.contains("on");
 
     if (event.key === "Escape") {
-      if (sheetOpen) closeSheet();
+      if (codexSetupOpen) closeCodexSetup();
+      else if (sheetOpen) closeSheet();
       else if (overlayOpen) closePreview();
       else closeNav();
       return;
     }
 
     if (event.key === "Tab") {
-      if (sheetOpen) trapFocus(event, sheetWrap);
+      if (codexSetupOpen) trapFocus(event, connectWrap);
+      else if (sheetOpen) trapFocus(event, sheetWrap);
       else if (overlayOpen) trapFocus(event, overlay);
       return;
     }
@@ -708,5 +854,9 @@
 
   updateCounts();
   applyFilter();
-  loadShare();
+  loadPublishedPrototypes();
+  loadPublishedRoute().then((loaded) => {
+    if (!loaded) loadShare();
+  });
+  window.addEventListener("focus", loadPublishedPrototypes);
 })();

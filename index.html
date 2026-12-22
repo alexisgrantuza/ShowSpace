@@ -83,17 +83,23 @@
           <h1 id="heading">Prototypes, ready to share.</h1>
           <p class="lead" id="subtitle">Bring your latest concepts together, preview them safely, and share one link for feedback.</p>
         </div>
-        <button class="btn btn-primary" id="upload" type="button">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          Upload prototype
-        </button>
+        <div class="head-actions">
+          <button class="btn btn-secondary" id="connect-codex" type="button">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 8.2 4.5 12l3.7 3.8M15.8 8.2l3.7 3.8-3.7 3.8M14 5.5l-4 13"/></svg>
+            Connect Codex
+          </button>
+          <button class="btn btn-primary" id="upload" type="button">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Upload prototype
+          </button>
+        </div>
       </section>
 
       <div class="note">
         <span class="note-ico" aria-hidden="true">
           <svg class="ico" viewBox="0 0 24 24"><path d="M12 3.2 14 9l5.8 2-5.8 2-2 5.8-2-5.8L4.2 11 10 9l2-5.8Z"/></svg>
         </span>
-        <p><b>Share a prototype, not your project files.</b> One self-contained HTML file. Reviewers open it from a link — no account, no project access.</p>
+        <p><b>Build in your project. Review in ShowSpace.</b> Connect Codex with MCP, then ask it to publish a self-contained prototype here.</p>
         <button class="btn btn-secondary" id="how" type="button">How sharing works</button>
       </div>
 
@@ -277,13 +283,59 @@
 
       <p class="foot-note">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 5 6.2v5.4c0 4 2.9 7.4 7 9.2 4.1-1.8 7-5.2 7-9.2V6.2l-7-3Z"/><path d="m9.2 11.8 2 2 3.6-3.9"/></svg>
-        <span><b>Anyone with a share link can view that prototype.</b> Files stay in this browser until you create a link — nothing is uploaded to a server in this version.</span>
+        <span><b>Published prototypes are stored by this ShowSpace instance.</b> Local review links work on this computer; use a public HTTPS deployment for reviewers on other devices.</span>
       </p>
     </div>
   </main>
 </div>
 
 <input type="file" id="file" accept=".html,.htm,text/html" hidden>
+
+<!-- Connect Codex dialog -->
+<div class="connect-wrap" id="connect-wrap" role="dialog" aria-modal="true" aria-labelledby="connect-title">
+  <section class="connect-card">
+    <header class="connect-head">
+      <div>
+        <p class="eyebrow">ShowSpace MCP</p>
+        <h2 id="connect-title">Send Codex prototypes here</h2>
+        <p>Codex uses your open project as context, builds a standalone HTML prototype, then publishes it into ShowSpace for review.</p>
+      </div>
+      <button class="icon-btn" id="connect-close" type="button" aria-label="Close Codex setup">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div class="connect-grid">
+      <div class="connect-step">
+        <span class="step-n">01</span>
+        <div>
+          <b>Start ShowSpace</b>
+          <p>In the ShowSpace project folder, run these commands and leave the server open.</p>
+          <pre class="connect-command"><code>cd C:\Users\Admin\.codex\worktrees\ShowSpace
+npm install
+npm start</code></pre>
+        </div>
+      </div>
+      <div class="connect-step">
+        <span class="step-n">02</span>
+        <div>
+          <b>Register the MCP server in Codex</b>
+          <p>Paste this into your Codex config file, then restart Codex.</p>
+          <textarea id="codex-config" readonly rows="6" spellcheck="false" aria-label="Codex MCP server configuration">[mcp_servers.showspace]
+command = "node"
+args = ["C:/Users/Admin/.codex/worktrees/ShowSpace/mcp-server.mjs"]
+env = { SHOWSPACE_API_URL = "http://127.0.0.1:4173/api/prototypes" }</textarea>
+          <button class="btn btn-secondary" id="copy-codex-config" type="button">Copy MCP config</button>
+          <p class="connect-hint">Codex’s config is usually at <code>%USERPROFILE%\.codex\config.toml</code>. Add this server entry without replacing your other settings.</p>
+        </div>
+      </div>
+    </div>
+    <div class="connect-warning">
+      <b>Local link limitation</b>
+      <span>For your boss to open a link on another device, ShowSpace needs a public HTTPS deployment and persistent storage. This local setup keeps prototypes on this computer.</span>
+    </div>
+    <p class="connect-status" id="connect-status" role="status">The MCP tool accepts prototype HTML from Codex; it does not upload or read your source files.</p>
+  </section>
+</div>
 
 <!-- Review dialog -->
 <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -306,7 +358,7 @@
         </button>
       </div>
 
-      <button class="btn btn-primary" id="share" type="button">Create share link</button>
+      <button class="btn btn-primary" id="share" type="button">Publish to ShowSpace</button>
       <button class="icon-btn" id="open-tab" type="button" aria-label="Open prototype in a new tab">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
       </button>
@@ -325,7 +377,7 @@
       <aside class="rail" aria-label="Sharing">
         <div>
           <h2>Share this prototype</h2>
-          <p>Create a portable link that opens the prototype without an account.</p>
+          <p>Publish a review link that opens the prototype without an account.</p>
         </div>
 
         <div class="linkbox">
@@ -335,7 +387,7 @@
           </button>
         </div>
 
-        <p class="status" id="status" role="status">Your file stays in this browser until you create a link.</p>
+        <p class="status" id="status" role="status">Publish this prototype to create a ShowSpace review link.</p>
 
         <div class="hr" aria-hidden="true"></div>
 
@@ -349,12 +401,12 @@
         </div>
         <div class="fact info">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M12 11v5.2"/><path d="M12 7.9v.1"/></svg>
-          <span>The HTML travels inside the link, not on a server</span>
+          <span>The prototype is stored by this ShowSpace instance</span>
         </div>
 
         <div class="rail-note">
           <b>Good to know</b>
-          One file up to 300 KB, with styles and scripts inside it. Anyone who gets the link can view the prototype.
+          One file up to 300 KB, with styles and scripts inside it. A local link works on this computer; other reviewers need a public HTTPS deployment.
         </div>
       </aside>
     </div>
@@ -372,12 +424,12 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
     </div>
-    <p>Three steps, no project access handed over.</p>
+    <p>Build with Codex in your project. Share only the finished prototype.</p>
 
     <div class="steps">
       <div class="step">
         <span class="step-n">01</span>
-        <div><b>Upload one HTML file</b><p>Keep styles and scripts inside the file. Anything up to 300 KB works.</p></div>
+        <div><b>Connect Codex or upload HTML</b><p>Codex uses the open project as context and sends ShowSpace only the self-contained prototype.</p></div>
       </div>
       <div class="step">
         <span class="step-n">02</span>
@@ -385,7 +437,7 @@
       </div>
       <div class="step">
         <span class="step-n">03</span>
-        <div><b>Send one link</b><p>Reviewers open it in a browser. No sign-in, no workspace invite, no files to download.</p></div>
+        <div><b>Publish a review link</b><p>Reviewers open the prototype in ShowSpace. A public deployment is needed for people on other devices.</p></div>
       </div>
     </div>
 
