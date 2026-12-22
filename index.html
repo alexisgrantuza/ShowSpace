@@ -3,263 +3,405 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f6fa">
+  <meta name="theme-color" content="#f5f5f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex,nofollow">
   <title>ShowSpace — prototype reviews</title>
-  <style>
-    :root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#182237;background:#f5f6fa;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;--blue:#4266f5;--ink:#182237;--muted:#778197;--line:#e8eaf0;--card:#fff}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh}button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:3px solid #9cb0ff;outline-offset:2px}
-    .app{min-height:100vh;display:grid;grid-template-columns:230px minmax(0,1fr)}.sidebar{position:sticky;top:0;height:100vh;padding:25px 16px 18px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column}
-    .brand{display:flex;align-items:center;gap:11px;padding:0 9px 32px;font-size:18px;font-weight:760;letter-spacing:-.045em}.mark{width:34px;height:34px;display:grid;place-items:center;border-radius:12px;color:#fff;background:linear-gradient(145deg,#7894ff,#4266f5);font-size:17px}
-    .workspace{display:flex;align-items:center;gap:10px;margin-bottom:27px;padding:10px;border:1px solid var(--line);border-radius:13px}.ws-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:#eff2ff;color:#4966e8;font-size:11px;font-weight:750}.ws-copy{flex:1}.ws-copy b{display:block;font-size:12px}.ws-copy small{display:block;margin-top:3px;color:var(--muted);font-size:10px}
-    .nav-label{padding:0 10px 9px;color:#9aa2b2;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}.nav{display:grid;gap:4px}.nav button{min-height:41px;padding:0 11px;border:0;border-radius:11px;color:#68748a;background:transparent;text-align:left;font-size:13px}.nav button.active{color:#3559e6;background:#edf1ff;font-weight:680}.nav button span{display:inline-block;width:23px;color:inherit}.bottom{margin-top:auto}.private{padding:12px;border:1px solid var(--line);border-radius:12px;color:#69758a;background:#fbfcfe;font-size:10px;line-height:1.5}.private b{display:block;margin-bottom:3px;color:#3c4961;font-size:11px}.user{display:flex;align-items:center;gap:9px;margin:16px 5px 0;font-size:11px}.avatar{width:31px;height:31px;display:grid;place-items:center;border-radius:50%;background:#e0e8ff;color:#3658d6;font-weight:750}
-    .main{min-width:0;padding:0 40px 48px}.top{height:70px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);color:#7b8598;font-size:12px}.top b{color:#29344b}.top-avatar{width:33px;height:33px;display:grid;place-items:center;border-radius:50%;color:#fff;background:linear-gradient(145deg,#718bcf,#374d91);font-size:11px;font-weight:700}
-    .content{width:min(1080px,100%);margin:auto}.welcome{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:34px 0 23px}.eyebrow{margin:0 0 8px;color:#506ae2;font-size:10px;font-weight:760;letter-spacing:.13em;text-transform:uppercase}h1{margin:0;color:#1b263c;font-size:clamp(28px,3vw,36px);letter-spacing:-.055em}.welcome p{max-width:550px;margin:9px 0 0;color:#7b8598;font-size:13px;line-height:1.55}
-    .primary,.secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:41px;padding:0 15px;border:0;border-radius:11px;font-size:11px;font-weight:680}.primary{color:#fff;background:var(--blue);box-shadow:0 5px 13px #4266f530}.primary:hover{background:#3153db}.secondary{border:1px solid var(--line);color:#3c4961;background:#fff}
-    .feature{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:21px;padding:19px 21px;border:1px solid #e1e6f2;border-radius:16px;background:linear-gradient(110deg,#fff,#f7f8ff)}.feature-copy{display:flex;align-items:flex-start;gap:12px}.feature-icon{width:37px;height:37px;flex:none;display:grid;place-items:center;border-radius:11px;color:#4966e8;background:#edf1ff;font-size:17px}.feature h2{margin:0;font-size:13px}.feature p{max-width:620px;margin:5px 0 0;color:#778197;font-size:11px;line-height:1.5}
-    .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:27px}.stat{display:flex;align-items:center;gap:11px;padding:14px 15px;border:1px solid var(--line);border-radius:13px;background:#fff}.stat-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:10px;color:#4966e8;background:#eff2ff}.stat b{display:block;font-size:15px}.stat small{display:block;margin-top:3px;color:#8992a4;font-size:10px}
-    .section-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:13px}.section-head h2{margin:0;font-size:16px;letter-spacing:-.03em}.section-head p{margin:4px 0 0;color:#8a93a3;font-size:11px}.search{width:205px;height:36px;padding:0 11px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:11px}
-    .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.card{overflow:hidden;border:1px solid var(--line);border-radius:14px;background:#fff;transition:transform .16s,box-shadow .16s}.card:hover{transform:translateY(-2px);box-shadow:0 12px 32px #232e4b12}.thumb{position:relative;height:142px;display:grid;place-items:center;overflow:hidden;background:linear-gradient(135deg,#edf1ff,#f8faff)}.thumb.green{background:linear-gradient(135deg,#eaf7f2,#f8fbfa)}.thumb.warm{background:linear-gradient(135deg,#fff1e8,#fffaf6)}.screen{width:70%;height:120px;padding:10px;border:1px solid #e8ebf2;border-radius:9px;background:#fff;box-shadow:0 8px 22px #28375b15}.tinybar{height:8px;width:48%;margin:7px 0;border-radius:5px;background:#edf1fa}.tinybar.long{width:85%;height:20px;background:#e9efff}.tinybar.mid{width:65%}.tag{position:absolute;top:10px;left:10px;padding:5px 7px;border:1px solid #ffffffaa;border-radius:7px;color:#52617b;background:#ffffffdc;font-size:9px;font-weight:650}
-    .card-info{padding:12px 13px}.card-title{margin:0;overflow:hidden;color:#263148;font-size:12px;font-weight:680;text-overflow:ellipsis;white-space:nowrap}.card-sub{margin:4px 0 0;color:#8b94a4;font-size:10px}.card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding-top:9px;border-top:1px solid #f0f1f5;color:#929aac;font-size:9px}.pill{padding:4px 7px;border-radius:7px;color:#5169d5;background:#eff2ff;font-size:9px;font-weight:650}.pill.shared{color:#25836b;background:#edf8f3}
-    .notice{margin-top:20px;padding:12px 14px;border:1px solid var(--line);border-radius:11px;color:#737f94;background:#fbfcfe;font-size:10px;line-height:1.55}.notice b{color:#43516a}.empty{display:none;padding:35px;border:1px dashed #d9deea;border-radius:14px;color:#778197;text-align:center}
-    .overlay{position:fixed;z-index:10;inset:0;display:none;align-items:center;justify-content:center;padding:18px;background:#111a2d99;backdrop-filter:blur(7px)}.overlay.open{display:flex}.modal{width:min(1050px,100%);height:min(760px,calc(100vh - 36px));display:flex;flex-direction:column;overflow:hidden;border:1px solid #dfe3eb;border-radius:16px;background:#f6f7fa;box-shadow:0 24px 70px #11182745}.modal-top{height:55px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 13px;border-bottom:1px solid var(--line);background:#fff}.modal-name{min-width:0}.modal-name b{display:block;overflow:hidden;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.modal-name small{display:block;margin-top:3px;color:#9099aa;font-size:9px}.actions{display:flex;gap:6px}.actions button{min-height:33px;padding:0 10px;font-size:10px}.close{width:32px;height:32px;border:0;border-radius:8px;color:#6c7890;background:transparent;font-size:19px}.viewer{min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr) 260px}.stage{min-width:0;min-height:0;display:grid;place-items:center;padding:18px;background:radial-gradient(ellipse at 50% 0,#e8edff,#f2f4f8 70%)}.frame{width:min(100%,520px);height:100%;min-height:200px;overflow:hidden;border:6px solid #232b3a;border-radius:17px;background:white;box-shadow:0 15px 40px #28385824}.frame iframe{width:100%;height:100%;display:block;border:0;background:#fff}.share{display:flex;flex-direction:column;gap:11px;padding:17px;border-left:1px solid var(--line);background:#fff}.share h2{margin:0;font-size:13px}.share p{margin:0;color:#7e899e;font-size:10px;line-height:1.5}.linkrow{display:flex;gap:5px}.linkrow input{width:100%;min-width:0;height:34px;padding:0 8px;border:1px solid var(--line);border-radius:8px;color:#59677f;background:#fafbfc;font-size:9px}.linkrow button{width:36px;flex:none;border:0;border-radius:8px;color:white;background:var(--blue)}.share-status{min-height:28px;color:#8490a3;font-size:9px;line-height:1.5}.share-note{margin-top:auto;padding:10px;border-radius:9px;color:#6f7b90;background:#f4f6fa;font-size:9px;line-height:1.5}.share-note b{color:#46526a}
-    .toast{position:fixed;z-index:20;right:18px;bottom:18px;max-width:min(350px,calc(100% - 36px));padding:12px 14px;border-radius:11px;color:white;background:#222d43;box-shadow:0 14px 35px #1a264133;font-size:11px;line-height:1.45;opacity:0;pointer-events:none;transform:translateY(8px);transition:.18s}.toast.on{opacity:1;transform:translateY(0)}
-    .viewer-only .sidebar,.viewer-only .main{display:none}.viewer-only{display:block}
-    @media(max-width:980px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.main{padding-right:24px;padding-left:24px}}
-    @media(max-width:700px){.app{display:block}.sidebar{display:none}.main{padding:0 16px 28px}.top{height:58px}.welcome{align-items:flex-start;flex-direction:column;padding:25px 0 18px}.welcome .primary{width:100%}.feature{align-items:flex-start;flex-direction:column;padding:15px}.stats{gap:7px}.stat{align-items:flex-start;flex-direction:column;gap:6px;padding:10px}.stat-icon{width:27px;height:27px}.stat b{font-size:13px}.stat small{font-size:9px}.section-head{align-items:flex-start;flex-direction:column}.search{width:100%;height:38px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.thumb{height:115px}.card-info{padding:9px}.card-foot{align-items:flex-start;flex-direction:column;gap:6px}.viewer{display:flex;flex-direction:column}.stage{min-height:0;flex:1;padding:8px}.frame{width:min(100%,450px);min-height:170px;border-width:5px}.share{max-height:36vh;gap:8px;padding:12px;border-top:1px solid var(--line);border-left:0}.share-note{margin-top:0}.modal{height:calc(100vh - 20px)}.overlay{padding:10px}.modal-top{height:49px;padding:0 8px}.actions button{min-height:30px;padding:0 7px;font-size:9px}.modal-name{max-width:115px}}
-    @media(max-width:400px){.grid{grid-template-columns:1fr}.thumb{height:140px}.stats{grid-template-columns:repeat(3,1fr)}.stat-icon{display:none}.frame{min-height:150px}}
-    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important}}
-  </style>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="app" id="app">
-    <aside class="sidebar">
-      <div class="brand"><span class="mark">S</span>ShowSpace</div>
-      <div class="workspace"><span class="ws-icon">SS</span><span class="ws-copy"><b>My workspace</b><small>Personal space</small></span><span>⌄</span></div>
-      <div class="nav-label">Workspace</div>
-      <nav class="nav">
-        <button class="active" data-filter="all"><span>▦</span>Overview</button>
-        <button data-filter="mine"><span>▤</span>My prototypes</button>
-        <button data-filter="shared"><span>♧</span>Shared with me</button>
-        <button data-filter="recent"><span>◷</span>Recent</button>
-      </nav>
-      <div class="bottom"><div class="private"><b>Private by default</b>Uploads stay in this tab until you create a share link.</div><div class="user"><span class="avatar">A</span><span>Your profile · Free workspace</span></div></div>
-    </aside>
-    <main class="main">
-      <header class="top"><span>Workspace&nbsp; / &nbsp;<b id="crumb">Overview</b></span><span class="top-avatar">SS</span></header>
-      <div class="content">
-        <section class="welcome"><div><p class="eyebrow">Your creative review space</p><h1 id="heading">Prototypes, ready to share.</h1><p id="subtitle">Bring your latest concepts together, preview them safely, and share one link for feedback.</p></div><button class="primary" id="upload">＋&nbsp; Upload prototype</button></section>
-        <section class="feature"><div class="feature-copy"><span class="feature-icon">✦</span><div><h2>Share a prototype, not your project files</h2><p>Upload one self-contained HTML file, check it in an isolated preview, then copy a link your reviewer can open without signing in.</p></div></div><button class="secondary" id="how">How it works</button></section>
-        <section class="stats"><div class="stat"><span class="stat-icon">▤</span><span><b id="count">04</b><small>Prototypes</small></span></div><div class="stat"><span class="stat-icon">✓</span><span><b>03</b><small>Ready to review</small></span></div><div class="stat"><span class="stat-icon">↗</span><span><b>02</b><small>Shared links</small></span></div></section>
-        <section><div class="section-head"><div><h2 id="list-title">Recent prototypes</h2><p id="list-subtitle">Your latest work, in one place.</p></div><input class="search" id="search" type="search" placeholder="Search prototypes" aria-label="Search prototypes"></div>
-          <div class="grid" id="grid">
-            <article class="card" data-owner="mine" data-title="Contact and Company details"><button class="thumb" data-sample="Contact and Company details" aria-label="Preview Contact and Company details"><div class="screen"><div class="tinybar"></div><div class="tinybar long"></div><div class="tinybar mid"></div><div class="tinybar long"></div></div><span class="tag">Mobile app</span></button><div class="card-info"><h3 class="card-title">Contact and Company details</h3><p class="card-sub">Mobile · Edited yesterday</p><div class="card-foot"><span>Updated 1 day ago</span><span class="pill shared">Shared</span></div></div></article>
-            <article class="card" data-owner="mine" data-title="Sales overview dashboard"><button class="thumb green" data-sample="Sales overview dashboard" aria-label="Preview Sales overview dashboard"><div class="screen"><div class="tinybar"></div><div style="display:flex;gap:5px"><div class="tinybar long" style="width:50%;height:27px"></div><div class="tinybar long" style="width:50%;height:27px"></div></div><div class="tinybar long"></div></div><span class="tag">Web dashboard</span></button><div class="card-info"><h3 class="card-title">Sales overview dashboard</h3><p class="card-sub">Web · Edited Monday</p><div class="card-foot"><span>Updated 2 days ago</span><span class="pill shared">Shared</span></div></div></article>
-            <article class="card" data-owner="mine" data-title="New customer onboarding"><button class="thumb warm" data-sample="New customer onboarding" aria-label="Preview New customer onboarding"><div class="screen" style="width:62%"><div class="tinybar"></div><div class="tinybar long" style="height:27px;background:#fff0e7"></div><div class="tinybar mid"></div><div class="tinybar long"></div></div><span class="tag">Mobile flow</span></button><div class="card-info"><h3 class="card-title">New customer onboarding</h3><p class="card-sub">Mobile · Edited Friday</p><div class="card-foot"><span>Updated 4 days ago</span><span class="pill">Draft</span></div></div></article>
-            <article class="card" data-owner="shared" data-title="Team workspace concept"><button class="thumb green" data-sample="Team workspace concept" aria-label="Preview Team workspace concept"><div class="screen"><div class="tinybar"></div><div class="tinybar long" style="height:29px;background:#eaf7f2"></div><div class="tinybar mid"></div><div class="tinybar long"></div></div><span class="tag">Web app</span></button><div class="card-info"><h3 class="card-title">Team workspace concept</h3><p class="card-sub">Shared by Maya Chen</p><div class="card-foot"><span>Opened yesterday</span><span class="pill shared">Shared with you</span></div></div></article>
-          </div>
-          <div class="empty" id="empty">No prototypes found. Try another search.</div>
-        </section>
-        <aside class="notice"><b>Link privacy:</b> anyone who gets a share link can view its prototype. In this first version, the HTML is embedded in the link and isn’t uploaded to a server. Don’t include private data.</aside>
+
+<div class="app" id="app">
+  <div class="scrim" id="scrim" hidden></div>
+
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><span class="mark">S</span>ShowSpace</div>
+
+    <button class="ws" type="button" aria-label="Switch workspace, currently My workspace">
+      <span class="ws-badge">SS</span>
+      <span class="ws-txt"><b>My workspace</b><span>Personal space</span></span>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+    </button>
+
+    <p class="nav-label">Workspace</p>
+    <nav class="nav" aria-label="Workspace sections">
+      <button type="button" data-filter="all" aria-current="page">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="10" rx="2.2"/><rect x="14" y="3" width="7" height="6" rx="2.2"/><rect x="14" y="12" width="7" height="9" rx="2.2"/><rect x="3" y="16" width="8" height="5" rx="2.2"/></svg>
+        Overview
+        <span class="n" data-count-all>4</span>
+      </button>
+      <button type="button" data-filter="mine">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 3.5 8l8.5 4.5L20.5 8 12 3.5Z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/></svg>
+        My prototypes
+        <span class="n" data-count-mine>3</span>
+      </button>
+      <button type="button" data-filter="shared">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 20v-1.6a3.9 3.9 0 0 0-3.9-3.9H6.4a3.9 3.9 0 0 0-3.9 3.9V20"/><circle cx="9" cy="7.2" r="3.4"/><path d="M21.5 20v-1.6a3.9 3.9 0 0 0-2.9-3.77"/><path d="M16.2 4a3.4 3.4 0 0 1 0 6.4"/></svg>
+        Shared with me
+        <span class="n" data-count-shared>1</span>
+      </button>
+      <button type="button" data-filter="recent">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.4V12l3.1 1.9"/></svg>
+        Recent
+      </button>
+    </nav>
+
+    <div class="side-foot">
+      <button class="user" type="button">
+        <span class="avatar" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/></svg></span>
+        <span class="user-txt"><b>Your profile</b><span>Free workspace</span></span>
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="toolbar">
+      <div class="toolbar-inner">
+        <button class="menu-btn" id="menu" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+
+        <div class="crumbs">
+          <span>Workspace</span>
+          <span class="sep" aria-hidden="true">/</span>
+          <b id="crumb">Overview</b>
+        </div>
+
+        <div class="search">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.4"/><path d="m20 20-3.6-3.6"/></svg>
+          <input id="search" type="search" placeholder="Search prototypes" aria-label="Search prototypes" autocomplete="off">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
       </div>
-    </main>
-  </div>
-  <input type="file" id="file" accept=".html,.htm,text/html" hidden>
-  <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title"><section class="modal"><header class="modal-top"><div class="modal-name"><b id="modal-title">Prototype preview</b><small>Sandboxed single-file HTML</small></div><div class="actions"><button class="secondary" id="share">Create share link</button><button class="close" id="close" aria-label="Close preview">×</button></div></header><div class="viewer"><div class="stage"><div class="frame"><iframe id="preview" title="Prototype preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></div></div><aside class="share"><h2>Share this prototype</h2><p>Create a portable link that opens the prototype without an account.</p><div class="linkrow"><input id="link" readonly placeholder="Create a link to preview" aria-label="Share link"><button id="copy" aria-label="Copy link">⧉</button></div><div class="share-status" id="status">Your file stays in this browser until you create a link.</div><div class="share-note"><b>Good to know</b><br>HTML is limited to 300 KB. Include styles and scripts in the same file. The preview is sandboxed away from ShowSpace.</div><div class="share-note"><b>Anyone with the link can view it.</b> The prototype is encoded in the URL; no server storage is used in this starter.</div></aside></div></section></div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script>
-    (() => {
-      const byId = (id) => document.getElementById(id);
-      const overlay = byId("overlay");
-      const app = byId("app");
-      const frame = byId("preview");
-      const title = byId("modal-title");
-      const status = byId("status");
-      const link = byId("link");
-      const toast = byId("toast");
-      let current = null;
-      let timer;
-      let filter = "all";
+    </header>
 
-      const demo = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Contact details concept</title><style>body{margin:0;font:16px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;color:#1d2940;background:#f3f5fa}.phone{max-width:430px;min-height:100vh;margin:auto;background:#fff}.back{padding:22px;color:#4266f5;font-size:14px}.hero{text-align:center;padding:22px;background:linear-gradient(145deg,#fff,#f0f4ff)}.avatar{width:64px;height:64px;margin:auto;display:grid;place-items:center;border-radius:50%;color:white;background:#66568d;font-size:20px}.hero h1{margin:13px 0 4px;font-size:23px}.hero p{margin:0;color:#788398;font-size:13px}.actions{display:flex;justify-content:center;gap:8px;margin-top:17px}.actions span{padding:9px 14px;border-radius:11px;color:#3c61e8;background:#eaf0ff;font-size:12px}.section{margin:15px;padding:14px;border:1px solid #e9edf4;border-radius:14px}.section h2{margin:0 0 10px;font-size:14px}.row{padding:11px 0;border-top:1px solid #edf0f5;font-size:13px}.row small{display:block;margin-bottom:4px;color:#8792a5;font-size:11px}</style></head><body><main class=\"phone\"><div class=\"back\">‹ Contacts</div><section class=\"hero\"><div class=\"avatar\">AS</div><h1>Anika Santos</h1><p>Sales Director · Vertex Solutions</p><div class=\"actions\"><span>Call</span><span>Message</span><span>Email</span></div></section><section class=\"section\"><h2>Contact details</h2><div class=\"row\"><small>Phone</small>+1 (555) 010-4820</div><div class=\"row\"><small>Work email</small>anika@example.test</div><div class=\"row\"><small>Company</small>Vertex Solutions</div></section><section class=\"section\"><h2>Recent activity</h2><div class=\"row\"><small>Today · 10:20 AM</small>Quotation shared</div><div class=\"row\"><small>Yesterday · 3:15 PM</small>Follow-up scheduled</div></section></main></body></html>";
+    <div class="page">
+      <section class="head">
+        <div>
+          <p class="eyebrow">Your creative review space</p>
+          <h1 id="heading">Prototypes, ready to share.</h1>
+          <p class="lead" id="subtitle">Bring your latest concepts together, preview them safely, and share one link for feedback.</p>
+        </div>
+        <button class="btn btn-primary" id="upload" type="button">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Upload prototype
+        </button>
+      </section>
 
-      function say(message) {
-        clearTimeout(timer);
-        toast.textContent = message;
-        toast.classList.add("on");
-        timer = setTimeout(() => toast.classList.remove("on"), 2500);
-      }
+      <div class="note">
+        <span class="note-ico" aria-hidden="true">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3.2 14 9l5.8 2-5.8 2-2 5.8-2-5.8L4.2 11 10 9l2-5.8Z"/></svg>
+        </span>
+        <p><b>Share a prototype, not your project files.</b> One self-contained HTML file. Reviewers open it from a link — no account, no project access.</p>
+        <button class="btn btn-secondary" id="how" type="button">How sharing works</button>
+      </div>
 
-      function openPreview(name, html, shared) {
-        current = { name, html };
-        title.textContent = name;
-        frame.srcdoc = html;
-        link.value = "";
-        status.textContent = shared ? "Opened from a portable share link." : "Your file stays in this browser until you create a link.";
-        byId("share").hidden = Boolean(shared);
-        overlay.classList.add("open");
-        if (shared) app.classList.add("viewer-only");
-      }
+      <section class="sec" aria-labelledby="list-title">
+        <div class="sec-head">
+          <div>
+            <h2 class="sec-title" id="list-title">Prototypes <span class="count" id="count">4</span></h2>
+            <p class="sec-sub" id="sec-sub">3 ready to review<span class="d" aria-hidden="true">·</span>2 shared links</p>
+          </div>
+        </div>
 
-      function closePreview() {
-        overlay.classList.remove("open");
-        frame.srcdoc = "";
-        if (location.hash.startsWith("#showspace=")) {
-          history.replaceState(null, "", location.pathname + location.search);
-          app.classList.remove("viewer-only");
-        }
-      }
+        <div class="grid" id="grid">
 
-      function toUrlSafe(bytes) {
-        let binary = "";
-        for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-        return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-      }
+          <!-- 1 · Mobile contact -->
+          <article class="plate" data-owner="mine" data-title="Contact and Company details">
+            <div class="view">
+              <div class="mini">
+                <div class="m1-phone">
+                  <div class="m1-hero">
+                    <div class="m1-av">AS</div>
+                    <div class="m1-name">Anika Santos</div>
+                    <div class="m1-role">Sales Director · Vertex</div>
+                    <div class="m1-acts"><span>Call</span><span>Email</span></div>
+                  </div>
+                  <div class="m1-card">
+                    <b>Contact details</b>
+                    <div class="m1-row"><i>Phone</i><span>+1 (555) 010-4820</span></div>
+                    <div class="m1-row"><i>Work email</i><span>anika@vertex.co</span></div>
+                  </div>
+                </div>
+              </div>
+              <button class="hit" type="button" data-open aria-label="Preview Contact and Company details"></button>
+              <div class="acts">
+                <button class="icon-btn" type="button" data-copy aria-label="Copy share link for Contact and Company details">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
+                </button>
+                <button class="icon-btn" type="button" data-open aria-label="Open Contact and Company details">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
+                </button>
+              </div>
+              <span class="peek">Open preview <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg></span>
+            </div>
+            <div class="meta">
+              <button class="title" type="button" data-open>Contact and Company details</button>
+              <p class="sub">Moonbreak mobile<span class="dot" aria-hidden="true"></span>Codex prototype</p>
+              <div class="foot"><span class="time">Updated just now</span><span class="pill ok">Shared</span></div>
+            </div>
+          </article>
 
-      function fromUrlSafe(value) {
-        const raw = value.replace(/-/g, "+").replace(/_/g, "/");
-        const padded = raw + "=".repeat((4 - raw.length % 4) % 4);
-        return Uint8Array.from(atob(padded), (ch) => ch.charCodeAt(0));
-      }
+          <!-- 2 · Sales dashboard -->
+          <article class="plate" data-owner="mine" data-title="Sales overview dashboard">
+            <div class="view">
+              <div class="mini">
+                <div class="m2-win">
+                  <div class="m2-bar"><i></i><i></i><i></i></div>
+                  <div class="m2-body">
+                    <div class="m2-rail"><i></i><i></i><i></i><i></i><i></i></div>
+                    <div class="m2-main">
+                      <div class="m2-tiles">
+                        <div class="m2-tile"><u>Revenue</u><b>$48.2k</b></div>
+                        <div class="m2-tile"><u>Orders</u><b>1,204</b></div>
+                        <div class="m2-tile"><u>Churn</u><b>1.8%</b></div>
+                      </div>
+                      <div class="m2-chart">
+                        <span style="height:36%"></span>
+                        <span style="height:52%"></span>
+                        <span style="height:44%"></span>
+                        <span style="height:68%"></span>
+                        <span style="height:58%"></span>
+                        <span style="height:82%"></span>
+                        <span style="height:72%"></span>
+                        <span style="height:94%"></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <button class="hit" type="button" data-open aria-label="Preview Sales overview dashboard"></button>
+              <div class="acts">
+                <button class="icon-btn" type="button" data-copy aria-label="Copy share link for Sales overview dashboard">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
+                </button>
+                <button class="icon-btn" type="button" data-open aria-label="Open Sales overview dashboard">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
+                </button>
+              </div>
+              <span class="peek">Open preview <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg></span>
+            </div>
+            <div class="meta">
+              <button class="title" type="button" data-open>Sales overview dashboard</button>
+              <p class="sub">Web dashboard<span class="dot" aria-hidden="true"></span>Edited Monday</p>
+              <div class="foot"><span class="time">Updated 2 days ago</span><span class="pill ok">Shared</span></div>
+            </div>
+          </article>
 
-      async function pack(data) {
-        const bytes = new TextEncoder().encode(JSON.stringify(data));
-        if ("CompressionStream" in window) {
-          const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
-          return "g." + toUrlSafe(new Uint8Array(await new Response(stream).arrayBuffer()));
-        }
-        return "r." + toUrlSafe(bytes);
-      }
+          <!-- 3 · Onboarding -->
+          <article class="plate" data-owner="mine" data-title="New customer onboarding">
+            <div class="view">
+              <div class="mini">
+                <div class="m3-phone">
+                  <div class="m3-prog"><i></i><i></i><i></i></div>
+                  <div class="m3-title">Let's set up your workspace</div>
+                  <div class="m3-sub">Two quick details and you're in.</div>
+                  <div class="m3-field">Company name</div>
+                  <div class="m3-field">Team size</div>
+                  <div class="m3-cta">Continue</div>
+                  <div class="m3-skip">Skip for now</div>
+                </div>
+              </div>
+              <button class="hit" type="button" data-open aria-label="Preview New customer onboarding"></button>
+              <div class="acts">
+                <button class="icon-btn" type="button" data-copy aria-label="Copy share link for New customer onboarding">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
+                </button>
+                <button class="icon-btn" type="button" data-open aria-label="Open New customer onboarding">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
+                </button>
+              </div>
+              <span class="peek">Open preview <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg></span>
+            </div>
+            <div class="meta">
+              <button class="title" type="button" data-open>New customer onboarding</button>
+              <p class="sub">Mobile flow<span class="dot" aria-hidden="true"></span>Edited Friday</p>
+              <div class="foot"><span class="time">Updated 4 days ago</span><span class="pill draft">Draft</span></div>
+            </div>
+          </article>
 
-      async function unpack(value) {
-        const dot = value.indexOf(".");
-        if (dot < 0) throw new Error("This share link is not valid.");
-        const kind = value.slice(0, dot);
-        const bytes = fromUrlSafe(value.slice(dot + 1));
-        if (kind === "g") {
-          if (!("DecompressionStream" in window)) throw new Error("This browser cannot open compressed links.");
-          const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-          return JSON.parse(await new Response(stream).text());
-        }
-        if (kind === "r") return JSON.parse(new TextDecoder().decode(bytes));
-        throw new Error("This share link version is not supported.");
-      }
+          <!-- 4 · Team workspace -->
+          <article class="plate" data-owner="shared" data-title="Team workspace concept">
+            <div class="view">
+              <div class="mini">
+                <div class="m4-win">
+                  <div class="m4-rail"><i></i><i></i><i></i><i></i></div>
+                  <div class="m4-board">
+                    <div class="m4-col">
+                      <h4>Backlog <em>3</em></h4>
+                      <div class="m4-card"><i></i><i></i></div>
+                      <div class="m4-card"><i></i><i></i></div>
+                    </div>
+                    <div class="m4-col">
+                      <h4>In review <em>2</em></h4>
+                      <div class="m4-card hi"><i></i><i></i></div>
+                      <div class="m4-card"><i></i><i></i></div>
+                    </div>
+                    <div class="m4-col">
+                      <h4>Shipped <em>4</em></h4>
+                      <div class="m4-card"><i></i><i></i></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <button class="hit" type="button" data-open aria-label="Preview Team workspace concept"></button>
+              <div class="acts">
+                <button class="icon-btn" type="button" data-copy aria-label="Copy share link for Team workspace concept">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
+                </button>
+                <button class="icon-btn" type="button" data-open aria-label="Open Team workspace concept">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
+                </button>
+              </div>
+              <span class="peek">Open preview <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg></span>
+            </div>
+            <div class="meta">
+              <button class="title" type="button" data-open>Team workspace concept</button>
+              <p class="sub">Web app<span class="dot" aria-hidden="true"></span>Shared by Maya Chen</p>
+              <div class="foot"><span class="time">Opened yesterday</span><span class="pill shared">Shared with you</span></div>
+            </div>
+          </article>
 
-      async function createLink() {
-        if (!current) return;
-        if (location.protocol === "file:") {
-          status.textContent = "Host ShowSpace on HTTPS first. This local file address only works on your computer.";
-          say("A hosted ShowSpace address is needed for a share link.");
-          return;
-        }
-        try {
-          const data = await pack({ version: 1, name: current.name, html: current.html });
-          const url = location.origin + location.pathname + location.search + "#showspace=" + data;
-          if (url.length > 65000) {
-            status.textContent = "This file makes a very long link. Remove embedded media or reduce the HTML size.";
-            say("This prototype is too large for a portable link.");
-            return;
-          }
-          link.value = url;
-          const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-          status.textContent = localOnly ? "This localhost link only works on this device. Host ShowSpace on HTTPS before sharing it." : "Anyone who gets this link can open the prototype without signing in.";
-          say("Share link created. Copy it to send it to your reviewer.");
-        } catch (error) {
-          status.textContent = "Could not prepare a share link in this browser.";
-          say("Could not create the share link.");
-        }
-      }
+        </div>
 
-      async function loadShare() {
-        const start = "#showspace=";
-        if (!location.hash.startsWith(start)) return;
-        app.classList.add("viewer-only");
-        try {
-          const data = await unpack(location.hash.slice(start.length));
-          if (!data || data.version !== 1 || typeof data.html !== "string") throw new Error("This prototype link is invalid.");
-          openPreview(data.name || "Shared prototype", data.html, true);
-          app.classList.add("viewer-only");
-        } catch (error) {
-          app.classList.remove("viewer-only");
-          say(error.message || "Could not open this share link.");
-        }
-      }
+        <div class="empty" id="empty">
+          <span class="empty-ico" aria-hidden="true">
+            <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="m20 20-3.6-3.6"/></svg>
+          </span>
+          <h3 id="empty-title">Nothing matches that search</h3>
+          <p id="empty-copy">Try a different word, or clear the search to see everything in this workspace.</p>
+          <button class="btn btn-secondary" id="empty-reset" type="button">Clear search</button>
+        </div>
+      </section>
 
-      byId("upload").addEventListener("click", () => byId("file").click());
-      byId("file").addEventListener("change", (event) => {
-        const file = event.target.files && event.target.files[0];
-        event.target.value = "";
-        if (!file) return;
-        if (!/\.html?$/i.test(file.name) && file.type !== "text/html") {
-          say("Choose a single .html or .htm file.");
-          return;
-        }
-        if (file.size > 300 * 1024) {
-          say("Keep the HTML file under 300 KB for a portable link.");
-          return;
-        }
-        const reader = new FileReader();
-        reader.onerror = () => say("Could not read that file.");
-        reader.onload = () => {
-          const html = String(reader.result || "");
-          if (!/<html[\s>]/i.test(html) && !/<!doctype html/i.test(html)) {
-            say("This does not look like a complete HTML page.");
-            return;
-          }
-          const name = file.name.replace(/\.html?$/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
-          openPreview(name || "Uploaded prototype", html, false);
-        };
-        reader.readAsText(file);
-      });
+      <p class="foot-note">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 5 6.2v5.4c0 4 2.9 7.4 7 9.2 4.1-1.8 7-5.2 7-9.2V6.2l-7-3Z"/><path d="m9.2 11.8 2 2 3.6-3.9"/></svg>
+        <span><b>Anyone with a share link can view that prototype.</b> Files stay in this browser until you create a link — nothing is uploaded to a server in this version.</span>
+      </p>
+    </div>
+  </main>
+</div>
 
-      byId("share").addEventListener("click", createLink);
-      byId("close").addEventListener("click", closePreview);
-      byId("copy").addEventListener("click", async () => {
-        if (!link.value) return say("Create a share link first.");
-        try {
-          await navigator.clipboard.writeText(link.value);
-          say("Share link copied.");
-        } catch (error) {
-          link.focus();
-          link.select();
-          status.textContent = "Press Ctrl+C (or Copy on iPhone) with the link selected.";
-        }
-      });
-      byId("how").addEventListener("click", () => say("Upload one self-contained HTML file, preview it safely, then create a portable link."));
-      document.querySelectorAll("[data-sample]").forEach((button) => button.addEventListener("click", () => openPreview(button.dataset.sample, demo, false)));
-      byId("search").addEventListener("input", () => filterCards());
-      function filterCards() {
-        const query = byId("search").value.trim().toLowerCase();
-        let count = 0;
-        document.querySelectorAll(".card").forEach((card) => {
-          const matchesText = card.dataset.title.toLowerCase().includes(query);
-          const matchesFilter = filter !== "shared" || card.dataset.owner === "shared";
-          const matchesMine = filter !== "mine" || card.dataset.owner === "mine";
-          card.hidden = !matchesText || !matchesFilter || !matchesMine;
-          if (!card.hidden) count++;
-        });
-        byId("empty").style.display = count ? "none" : "block";
-        byId("grid").style.display = count ? "grid" : "none";
-        byId("count").textContent = String(count).padStart(2, "0");
-      }
-      document.querySelectorAll("[data-filter]").forEach((button) => button.addEventListener("click", () => {
-        document.querySelectorAll("[data-filter]").forEach((item) => item.classList.toggle("active", item === button));
-        filter = button.dataset.filter;
-        const shared = filter === "shared";
-        const mine = filter === "mine";
-        byId("crumb").textContent = shared ? "Shared with me" : mine ? "My prototypes" : filter === "recent" ? "Recent" : "Overview";
-        byId("heading").textContent = shared ? "Ideas worth a closer look." : mine ? "Your ideas, in one space." : filter === "recent" ? "Pick up where you left off." : "Prototypes, ready to share.";
-        byId("list-title").textContent = shared ? "Shared with me" : mine ? "My prototypes" : filter === "recent" ? "Recent prototypes" : "Recent prototypes";
-        filterCards();
-      }));
-      byId("overlay").addEventListener("click", (event) => { if (event.target === overlay) closePreview(); });
-      document.addEventListener("keydown", (event) => { if (event.key === "Escape" && overlay.classList.contains("open")) closePreview(); });
-      loadShare();
-    })();
-  </script>
+<input type="file" id="file" accept=".html,.htm,text/html" hidden>
+
+<!-- Review dialog -->
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <section class="review">
+    <header class="bar">
+      <div class="bar-name">
+        <b id="modal-title">Prototype preview</b>
+        <span>Sandboxed single-file HTML</span>
+      </div>
+
+      <div class="seg" role="group" aria-label="Preview size">
+        <button type="button" data-device="desktop" aria-pressed="true" aria-label="Desktop preview">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2.4"/><path d="M8 20.5h8M12 17v3.5"/></svg>
+        </button>
+        <button type="button" data-device="tablet" aria-pressed="false" aria-label="Tablet preview">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="2.5" width="15" height="19" rx="2.6"/><path d="M10.5 18.6h3"/></svg>
+        </button>
+        <button type="button" data-device="phone" aria-pressed="false" aria-label="Phone preview">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.8"/><path d="M10.6 18.6h2.8"/></svg>
+        </button>
+      </div>
+
+      <button class="btn btn-primary" id="share" type="button">Create share link</button>
+      <button class="icon-btn" id="open-tab" type="button" aria-label="Open prototype in a new tab">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
+      </button>
+      <button class="icon-btn" id="close" type="button" aria-label="Close preview">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="body">
+      <div class="stage">
+        <div class="frame" id="frame" data-device="desktop">
+          <iframe id="preview" title="Prototype preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+        </div>
+      </div>
+
+      <aside class="rail" aria-label="Sharing">
+        <div>
+          <h2>Share this prototype</h2>
+          <p>Create a portable link that opens the prototype without an account.</p>
+        </div>
+
+        <div class="linkbox">
+          <input id="link" readonly placeholder="No link yet" aria-label="Share link">
+          <button class="btn btn-primary" id="copy" type="button" aria-label="Copy share link">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
+          </button>
+        </div>
+
+        <p class="status" id="status" role="status">Your file stays in this browser until you create a link.</p>
+
+        <div class="hr" aria-hidden="true"></div>
+
+        <div class="fact">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+          <span>Opens without an account</span>
+        </div>
+        <div class="fact">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+          <span>Sandboxed from ShowSpace</span>
+        </div>
+        <div class="fact info">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M12 11v5.2"/><path d="M12 7.9v.1"/></svg>
+          <span>The HTML travels inside the link, not on a server</span>
+        </div>
+
+        <div class="rail-note">
+          <b>Good to know</b>
+          One file up to 300 KB, with styles and scripts inside it. Anyone who gets the link can view the prototype.
+        </div>
+      </aside>
+    </div>
+  </section>
+</div>
+
+<!-- How sharing works -->
+<div class="sheet-wrap" id="sheet-wrap" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+  <section class="sheet">
+    <div class="sheet-top">
+      <div>
+        <h2 id="sheet-title">How sharing works</h2>
+      </div>
+      <button class="icon-btn" id="sheet-close" type="button" aria-label="Close">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <p>Three steps, no project access handed over.</p>
+
+    <div class="steps">
+      <div class="step">
+        <span class="step-n">01</span>
+        <div><b>Upload one HTML file</b><p>Keep styles and scripts inside the file. Anything up to 300 KB works.</p></div>
+      </div>
+      <div class="step">
+        <span class="step-n">02</span>
+        <div><b>Preview it in isolation</b><p>The prototype runs sandboxed, so it can't reach ShowSpace or your account.</p></div>
+      </div>
+      <div class="step">
+        <span class="step-n">03</span>
+        <div><b>Send one link</b><p>Reviewers open it in a browser. No sign-in, no workspace invite, no files to download.</p></div>
+      </div>
+    </div>
+
+    <div class="sheet-foot">
+      <button class="btn btn-ghost" id="sheet-cancel" type="button">Close</button>
+      <button class="btn btn-primary" id="sheet-upload" type="button">Upload prototype</button>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+  <span id="toast-text"></span>
+</div>
+
+<script src="demo-contact.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
-
-
-
-
