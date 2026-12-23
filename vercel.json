@@ -1,5 +1,9 @@
 {
   "rewrites": [
-    { "source": "/p/:id", "destination": "/index.html" }
+    { "source": "/p/:id", "destination": "/index.html" },
+    { "source": "/mcp", "destination": "/api/mcp" }
+  ],
+  "crons": [
+    { "path": "/api/cleanup", "schedule": "0 3 * * *" }
   ]
 }

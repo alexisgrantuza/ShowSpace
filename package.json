@@ -7,7 +7,10 @@
   "scripts": {
     "start": "node server.mjs",
     "mcp": "node mcp-server.mjs",
-    "create-token": "node scripts/create-api-token.mjs"
+    "pretest": "node scripts/check-secrets.mjs",
+    "test": "node --test tests/",
+    "create-token": "node scripts/create-api-token.mjs",
+    "migrate-storage": "node scripts/migrate-html-to-storage.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -15,5 +18,8 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0"
   }
 }

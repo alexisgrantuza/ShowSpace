@@ -1,11 +1,15 @@
-import {
-  ApiError,
-  authenticateRequest,
-  createPrototype,
-  listOwnedPrototypes,
-  readJsonBody,
-  sendJson
-} from "../../lib/prototype-store.mjs";
+import { authenticateActor, createPrototype, listOwnedPage, listOwnedPrototypes, parseListQuery, readJsonBody } from "../../lib/prototype-store.mjs";
+import { sendJson } from "../../lib/api-response.mjs";
+import { sendApiError } from "../../lib/observability.mjs";
+
+function queryOf(request) {
+  if (request.query && typeof request.query === "object") return request.query;
+  try {
+    return Object.fromEntries(new URL(request.url || "/", "http://localhost").searchParams.entries());
+  } catch {
+    return {};
+  }
+}
 
 export default async function handler(request, response) {
   try {
@@ -14,19 +18,24 @@ export default async function handler(request, response) {
       sendJson(response, 405, { error: "Method not allowed." });
       return;
     }
-    const ownerId = await authenticateRequest(request);
-    if (!ownerId) {
-      sendJson(response, 401, { error: "A valid ShowSpace API token is required." });
+    const actor = await authenticateActor(request);
+    if (!actor) {
+      sendJson(response, 401, { error: "Sign in or provide a valid ShowSpace API token." });
       return;
     }
     if (request.method === "GET") {
-      sendJson(response, 200, await listOwnedPrototypes(ownerId, request));
+      const query = queryOf(request);
+      if (query.limit !== undefined || query.cursor !== undefined) {
+        const { limit, cursor } = parseListQuery(query);
+        sendJson(response, 200, await listOwnedPage(actor.userId, { limit, cursor }, request));
+        return;
+      }
+      sendJson(response, 200, await listOwnedPrototypes(actor.userId, request));
       return;
     }
-    const record = await createPrototype(ownerId, readJsonBody(request), request);
+    const record = await createPrototype(actor.userId, readJsonBody(request), request, actor);
     sendJson(response, 201, record);
   } catch (error) {
-    const status = error instanceof ApiError ? error.status : 500;
-    sendJson(response, status, { error: error instanceof Error ? error.message : "ShowSpace could not complete the request." });
+    sendApiError(response, error, "api.prototypes", request);
   }
 }
