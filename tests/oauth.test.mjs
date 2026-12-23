@@ -603,6 +603,23 @@ test("validates authorization requests and never redirects unknown clients or re
   });
   assert.equal(badDecision.status, 400);
   assert.equal(badDecision.json.error, "invalid_request");
+
+  // Regression: the consent UI calls the consolidated function directly with
+  // endpoint in the same query string as the OAuth params. Concatenating
+  // location.search after "?endpoint=authorize" used to produce a second "?"
+  // inside the endpoint value, making the dispatcher return 404 not_found.
+  const directParams = new URLSearchParams(authorizeParams({ clientId: client.client_id, challenge }));
+  directParams.set("endpoint", "authorize");
+  const directUrl = "/api/oauth?" + directParams.toString();
+  const direct = await call(directUrl);
+  assert.equal(direct.status, 200, direct.text);
+  assert.equal(direct.json.client.clientId, client.client_id);
+  assert.equal(direct.json.scope, "mcp:tools");
+
+  const malformed = await call("/api/oauth?endpoint=authorize" + "?" + new URLSearchParams(validParams).toString());
+  assert.equal(malformed.status, 404);
+  assert.equal(malformed.json.error, "not_found");
+  assert.equal(malformed.json.error_description, "Unknown OAuth endpoint.");
 });
 
 test("issues authorization codes on allow/deny and enforces PKCE, client, resource, and replay checks", async () => {

@@ -1514,6 +1514,12 @@
     showOAuthGate();
   }
 
+  function oauthAuthorizeApiUrl() {
+    const params = new URLSearchParams(location.search);
+    params.set("endpoint", "authorize");
+    return "/api/oauth?" + params.toString();
+  }
+
   async function startOAuthAuthorize() {
     hideAuthGate();
     hideOAuthGate();
@@ -1527,7 +1533,7 @@
     oauthStatus.textContent = "Checking authorization request…";
     showOAuthGate();
     try {
-      const response = await fetch("/api/oauth?endpoint=authorize" + location.search, {
+      const response = await fetch(oauthAuthorizeApiUrl(), {
         cache: "no-store",
         headers: await apiHeaders()
       });
@@ -1562,7 +1568,7 @@
     oauthStatus.classList.remove("oauth-error");
     oauthStatus.textContent = decision === "allow" ? "Authorizing client…" : "Denying request…";
     try {
-      const response = await fetch("/api/oauth?endpoint=authorize" + location.search, {
+      const response = await fetch(oauthAuthorizeApiUrl(), {
         method: "POST",
         headers: await apiHeaders(true),
         body: JSON.stringify({ decision })
