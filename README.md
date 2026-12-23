@@ -176,7 +176,7 @@ The script is idempotent for rows already migrated and prints each migrated prot
 ## Files
 
 - `api/prototypes/` — hosted Vercel API functions for authenticated publishing, paginated listing, metadata/HTML retrieval, updates, and revocation.
-- `api/oauth/` — OAuth discovery (protected-resource + authorization-server metadata), dynamic client registration, consent/authorize, and token/refresh handlers.
+- `api/oauth.mjs` — consolidated OAuth function (all public OAuth paths are rewritten here via `vercel.json` to stay within the 12-function Hobby limit): discovery metadata, dynamic client registration, consent/authorize, and token/refresh.
 - `api/tokens/` — session-only API token list/create/revoke handlers (also lists and revokes OAuth grants).
 - `api/config.mjs` — public Supabase URL + anon/publishable key for browser Auth (never the secret key).
 - `api/gallery.mjs` — authenticated `{ mine, shared }` gallery data.

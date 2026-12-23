@@ -12,11 +12,7 @@ import prototypeById from "../api/prototypes/[id].mjs";
 import tokensEndpoint from "../api/tokens/index.mjs";
 import tokenById from "../api/tokens/[id].mjs";
 import cleanupEndpoint from "../api/cleanup.mjs";
-import protectedResourceEndpoint from "../api/oauth/protected-resource.mjs";
-import authorizationServerEndpoint from "../api/oauth/authorization-server.mjs";
-import registerEndpoint from "../api/oauth/register.mjs";
-import authorizeEndpoint from "../api/oauth/authorize.mjs";
-import tokenEndpoint from "../api/oauth/token.mjs";
+import oauthEndpoint from "../api/oauth.mjs";
 
 const OWNER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OWNER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -27,6 +23,17 @@ const PUBLIC_URL = "https://showspace.test";
 const CRON_SECRET = "local-cron-secret";
 const REDIRECT_URI = "http://127.0.0.1:1455/callback";
 const SMALL_HTML = "<!doctype html><html><head><title>OAuth probe</title></head><body><h1>Hello OAuth</h1></body></html>";
+// Mirrors vercel.json: every public OAuth path rewrites to the single
+// /api/oauth function with an endpoint query parameter.
+const OAUTH_REWRITES = new Map([
+  ["/api/oauth/register", "register"],
+  ["/api/oauth/authorize", "authorize"],
+  ["/api/oauth/token", "token"],
+  ["/.well-known/oauth-protected-resource", "protected-resource"],
+  ["/.well-known/oauth-protected-resource/mcp", "protected-resource"],
+  ["/.well-known/oauth-authorization-server", "authorization-server"],
+  ["/.well-known/openid-configuration", "authorization-server"]
+]);
 
 let supabase;
 let apiServer;
@@ -231,40 +238,29 @@ before(async () => {
     const url = new URL(request.url, "http://127.0.0.1");
     try {
       const route = async (handler) => {
-        if (url.pathname.startsWith("/api/")) {
-          request.query = Object.fromEntries(url.searchParams.entries());
-          // OAuth handlers parse their own body (JSON or form-urlencoded).
-          if (!url.pathname.startsWith("/api/oauth/") && (request.method === "POST" || request.method === "PATCH")) {
-            const chunks = [];
-            for await (const chunk of request) chunks.push(chunk);
-            const text = Buffer.concat(chunks).toString("utf8");
-            request.body = text ? JSON.parse(text) : undefined;
-          }
+        if (url.pathname.startsWith("/api/") && (request.method === "POST" || request.method === "PATCH")) {
+          const chunks = [];
+          for await (const chunk of request) chunks.push(chunk);
+          const text = Buffer.concat(chunks).toString("utf8");
+          request.body = text ? JSON.parse(text) : undefined;
         }
         await handler(request, response);
       };
 
+      if (url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/oauth")) {
+        request.query = Object.fromEntries(url.searchParams.entries());
+      }
       if (url.pathname === "/mcp") {
         await mcpEndpoint(request, response);
         return;
       }
-      if (
-        url.pathname === "/.well-known/oauth-protected-resource"
-        || url.pathname === "/.well-known/oauth-protected-resource/mcp"
-      ) {
-        await route(protectedResourceEndpoint);
+      if (url.pathname === "/api/oauth" || OAUTH_REWRITES.has(url.pathname)) {
+        const endpoint = OAUTH_REWRITES.get(url.pathname) || url.searchParams.get("endpoint") || "";
+        request.query = { ...Object.fromEntries(url.searchParams.entries()), endpoint };
+        // The consolidated OAuth handler parses its own body (JSON or form-urlencoded).
+        await oauthEndpoint(request, response);
         return;
       }
-      if (
-        url.pathname === "/.well-known/oauth-authorization-server"
-        || url.pathname === "/.well-known/openid-configuration"
-      ) {
-        await route(authorizationServerEndpoint);
-        return;
-      }
-      if (url.pathname === "/api/oauth/register") return void (await route(registerEndpoint));
-      if (url.pathname === "/api/oauth/authorize") return void (await route(authorizeEndpoint));
-      if (url.pathname === "/api/oauth/token") return void (await route(tokenEndpoint));
       if (url.pathname === "/api/config") return void (await route(configEndpoint));
       if (url.pathname === "/api/health") return void (await route(healthEndpoint));
       if (url.pathname === "/api/cleanup") return void (await route(cleanupEndpoint));
@@ -336,6 +332,13 @@ test("serves OAuth discovery metadata, CORS, and the MCP resource_metadata chall
       scopes_supported: ["mcp:tools"]
     });
   }
+
+  const direct = await call("/api/oauth?endpoint=protected-resource");
+  assert.equal(direct.status, 200);
+  assert.deepEqual(direct.json, protectedResource.json);
+
+  const unknownEndpoint = await call("/api/oauth?endpoint=unknown");
+  assert.equal(unknownEndpoint.status, 404);
 
   for (const path of ["/api/oauth/register", "/api/oauth/authorize", "/api/oauth/token"]) {
     const preflight = await call(path, { method: "OPTIONS" });
