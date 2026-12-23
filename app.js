@@ -45,6 +45,19 @@
   const authForm = $("#auth-form");
   const authEmail = $("#auth-email");
   const authStatus = $("#auth-status");
+  const oauthGate = $("#oauth-gate");
+  const oauthTitle = $("#oauth-title");
+  const oauthLead = $("#oauth-lead");
+  const oauthFacts = $("#oauth-facts");
+  const oauthClientName = $("#oauth-client-name");
+  const oauthRedirect = $("#oauth-redirect");
+  const oauthScope = $("#oauth-scope");
+  const oauthActions = $("#oauth-actions");
+  const oauthAllow = $("#oauth-allow");
+  const oauthDeny = $("#oauth-deny");
+  const oauthStatus = $("#oauth-status");
+  const oauthServerUrlInput = $("#oauth-server-url");
+  const connectAdvanced = $("#connect-advanced");
   const userBox = $("#user-box");
   const userEmail = $("#user-email");
   const userMeta = $("#user-meta");
@@ -52,6 +65,8 @@
   const API_TOKEN_KEY = "showspaceApiToken";
   const AUTH_SESSION_KEY = "showspaceSession";
   const PKCE_KEY = "showspacePkceVerifier";
+  const OAUTH_PENDING_KEY = "showspaceOauthPending";
+  const OAUTH_PENDING_TTL_MS = 15 * 60 * 1000;
 
   const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -179,7 +194,11 @@
     } catch {
       throw new Error("This browser could not store the sign-in request.");
     }
-    const redirectTo = location.origin + location.pathname;
+    // During OAuth consent, return to the site root so the pending
+    // /oauth/authorize request can be restored after the magic-link callback.
+    const oauthFlow = isOAuthFlowPending();
+    if (!oauthFlow) clearOAuthPending();
+    const redirectTo = location.origin + (oauthFlow ? "/" : location.pathname);
     const response = await fetch(
       config.supabaseUrl + "/auth/v1/otp?redirect_to=" + encodeURIComponent(redirectTo),
       {
@@ -1030,19 +1049,21 @@
     if (!tokens.length) {
       const empty = document.createElement("p");
       empty.className = "token-empty";
-      empty.textContent = "No API tokens yet. Create one to connect Codex.";
+      empty.textContent = "No API tokens or OAuth connections yet. Use OAuth above, or create a personal token.";
       tokenList.append(empty);
       return;
     }
     tokens.forEach((token) => {
       const row = document.createElement("div");
       row.className = "token-row" + (token.active ? "" : " inactive");
+      const isOAuth = token.kind === "oauth";
       const info = document.createElement("div");
       info.className = "token-info";
       const label = document.createElement("b");
-      label.textContent = token.label || "Codex";
+      label.textContent = token.label || (isOAuth ? "MCP client (OAuth)" : "Codex");
       const meta = document.createElement("span");
       const parts = [];
+      if (isOAuth) parts.push("OAuth connection");
       if (token.createdAt) parts.push("Created " + formatTokenTime(token.createdAt));
       parts.push(token.lastUsedAt ? "Last used " + formatTokenTime(token.lastUsedAt) : "Never used");
       if (token.expiresAt) parts.push("Expires " + formatTokenTime(token.expiresAt));
@@ -1086,10 +1107,14 @@
   }
 
   async function revokeToken(token) {
-    if (!window.confirm('Revoke "' + (token.label || "Codex") + '"? Codex connections using this token will stop working.')) {
+    const isOAuth = token.kind === "oauth";
+    const prompt = isOAuth
+      ? 'Revoke "' + (token.label || "this OAuth connection") + '"? Codex will need to approve access again.'
+      : 'Revoke "' + (token.label || "Codex") + '"? Codex connections using this token will stop working.';
+    if (!window.confirm(prompt)) {
       return;
     }
-    tokenStatus.textContent = "Revoking token…";
+    tokenStatus.textContent = "Revoking…";
     try {
       const response = await fetch("/api/tokens/" + encodeURIComponent(token.id), {
         method: "DELETE",
@@ -1097,15 +1122,21 @@
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "Could not revoke the token.");
-      tokenStatus.textContent = "Token revoked. Copy the updated MCP config if Codex was using it.";
+      tokenStatus.textContent = isOAuth
+        ? "OAuth connection revoked. Codex will need to sign in again."
+        : "Token revoked. Copy the updated MCP config if Codex was using it.";
       await loadTokens();
     } catch (error) {
       tokenStatus.textContent = error.message || "Could not revoke the token.";
     }
   }
 
+  oauthServerUrlInput.value = location.origin + "/mcp";
+
   $("#connect-codex").addEventListener("click", () => {
     lastFocus = document.activeElement;
+    oauthServerUrlInput.value = location.origin + "/mcp";
+    connectAdvanced.open = false;
     apiTokenInput.value = getApiToken();
     updateCodexConfig();
     tokenCreated.hidden = true;
@@ -1116,11 +1147,25 @@
     $("#api-token-hint").textContent = config.authEnabled
       ? "Created a token above? It fills this config for the current tab. You can also paste an existing token here; never paste your Supabase secret key."
       : "Local ShowSpace runs without a token. Leave this blank and copy the MCP config.";
+    $("#connect-status").textContent = "OAuth is the recommended connection: add the Server URL in Codex and approve access here.";
     void loadTokens();
     connectWrap.classList.add("on");
     document.body.style.overflow = "hidden";
     app.inert = true;
     $("#connect-close").focus();
+  });
+
+  $("#copy-oauth-url").addEventListener("click", async () => {
+    const url = oauthServerUrlInput.value || location.origin + "/mcp";
+    try {
+      await navigator.clipboard.writeText(url);
+      $("#connect-status").textContent = "Server URL copied. In Codex choose Add custom MCP server and keep Authentication set to OAuth.";
+      say("ShowSpace MCP server URL copied.");
+    } catch {
+      oauthServerUrlInput.focus();
+      oauthServerUrlInput.select();
+      $("#connect-status").textContent = "Press Ctrl+C (or Copy on iPhone) with the server URL selected.";
+    }
   });
 
   function closeCodexSetup() {
@@ -1399,7 +1444,158 @@
      Supabase Auth (magic link + PKCE) and hosted workspace gate
      ---------------------------------------------------------- */
 
+  function isOAuthAuthorizePath() {
+    return /^\/oauth\/authorize\/?$/.test(location.pathname);
+  }
+
+  function readOAuthPending() {
+    try {
+      const raw = localStorage.getItem(OAUTH_PENDING_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.search !== "string" || !parsed.search.startsWith("?")) {
+        localStorage.removeItem(OAUTH_PENDING_KEY);
+        return null;
+      }
+      const createdAt = Number(parsed.createdAt);
+      if (!Number.isFinite(createdAt) || Date.now() - createdAt > OAUTH_PENDING_TTL_MS) {
+        localStorage.removeItem(OAUTH_PENDING_KEY);
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveOAuthPending(search) {
+    if (typeof search !== "string" || !search) return;
+    try {
+      localStorage.setItem(OAUTH_PENDING_KEY, JSON.stringify({ search, createdAt: Date.now() }));
+    } catch {
+      // Consent still works in the current page; only the magic-link resume is lost.
+    }
+  }
+
+  function clearOAuthPending() {
+    try {
+      localStorage.removeItem(OAUTH_PENDING_KEY);
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+
+  function isOAuthFlowPending() {
+    return isOAuthAuthorizePath() && Boolean(readOAuthPending());
+  }
+
+  function showOAuthGate() {
+    oauthGate.hidden = false;
+    oauthGate.classList.add("on");
+    app.classList.add("auth-locked");
+  }
+
+  function hideOAuthGate() {
+    oauthGate.classList.remove("on");
+    oauthGate.hidden = true;
+  }
+
+  function showOAuthError(message) {
+    clearOAuthPending();
+    hideAuthGate();
+    oauthFacts.hidden = true;
+    oauthActions.hidden = true;
+    oauthAllow.disabled = true;
+    oauthDeny.disabled = true;
+    oauthTitle.textContent = "Can't authorize this client";
+    oauthLead.textContent = "This authorization request could not be verified. Return to Codex and try connecting again.";
+    oauthStatus.classList.add("oauth-error");
+    oauthStatus.textContent = message || "This authorization request is invalid or has expired.";
+    showOAuthGate();
+  }
+
+  async function startOAuthAuthorize() {
+    hideAuthGate();
+    hideOAuthGate();
+    oauthFacts.hidden = true;
+    oauthActions.hidden = true;
+    oauthAllow.disabled = true;
+    oauthDeny.disabled = true;
+    oauthTitle.textContent = "Connect a client to ShowSpace";
+    oauthLead.textContent = "A client is asking to publish and manage prototypes in your ShowSpace account.";
+    oauthStatus.classList.remove("oauth-error");
+    oauthStatus.textContent = "Checking authorization request…";
+    showOAuthGate();
+    try {
+      const response = await fetch("/api/oauth/authorize" + location.search, {
+        cache: "no-store",
+        headers: await apiHeaders()
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error_description || payload.error || "This authorization request is invalid.");
+      }
+      const client = payload.client || {};
+      const name = client.clientName || client.clientId || "MCP client";
+      oauthClientName.textContent = name;
+      oauthRedirect.textContent = client.redirectUri || "—";
+      oauthRedirect.title = client.redirectUri || "";
+      oauthScope.textContent = payload.scope || "mcp:tools";
+      oauthTitle.textContent = "Authorize " + name;
+      oauthLead.textContent = "This client is asking to publish and manage prototypes in your ShowSpace account as you.";
+      oauthFacts.hidden = false;
+      oauthActions.hidden = false;
+      oauthStatus.textContent = client.redirectHost
+        ? "Allow access only if you started this connection from " + client.redirectHost + ". You can revoke it later."
+        : "Allow access only if you started this connection. You can revoke it later.";
+      oauthAllow.disabled = false;
+      oauthDeny.disabled = false;
+      oauthAllow.focus();
+    } catch (error) {
+      showOAuthError(error.message || "Could not verify this authorization request.");
+    }
+  }
+
+  async function submitOAuthDecision(decision) {
+    oauthAllow.disabled = true;
+    oauthDeny.disabled = true;
+    oauthStatus.classList.remove("oauth-error");
+    oauthStatus.textContent = decision === "allow" ? "Authorizing client…" : "Denying request…";
+    try {
+      const response = await fetch("/api/oauth/authorize" + location.search, {
+        method: "POST",
+        headers: await apiHeaders(true),
+        body: JSON.stringify({ decision })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || typeof payload.redirectUrl !== "string") {
+        const message = payload.error_description || payload.error || "Could not complete authorization.";
+        if (response.status === 401) {
+          clearOAuthPending();
+          clearSession();
+          updateUserUI();
+          hideOAuthGate();
+          showAuthGate("Your ShowSpace session expired. Sign in again, then retry the connection from Codex.");
+          return;
+        }
+        throw new Error(message);
+      }
+      clearOAuthPending();
+      location.assign(payload.redirectUrl);
+    } catch (error) {
+      clearOAuthPending();
+      oauthStatus.classList.add("oauth-error");
+      oauthStatus.textContent = error.message || "Could not complete authorization.";
+      oauthAllow.disabled = false;
+      oauthDeny.disabled = false;
+    }
+  }
+
+  oauthAllow.addEventListener("click", () => submitOAuthDecision("allow"));
+  oauthDeny.addEventListener("click", () => submitOAuthDecision("deny"));
+
   function showAuthGate(message) {
+    hideOAuthGate();
     app.classList.add("auth-locked");
     authGate.classList.add("on");
     if (message) {
@@ -1449,6 +1645,7 @@
 
   signOutBtn.addEventListener("click", () => {
     clearSession();
+    clearOAuthPending();
     previewCache.clear();
     tokenManager.hidden = true;
     $$(".plate[data-remote='true']", grid).forEach((plate) => plate.remove());
@@ -1479,16 +1676,40 @@
 
   async function boot() {
     await loadConfig();
+    const hadAuthCode = config.authEnabled && new URLSearchParams(location.search).has("code");
+    let authCallbackFailed = false;
     if (config.authEnabled) {
       session = loadStoredSession();
       try {
         await completeAuthCallback();
       } catch (error) {
+        authCallbackFailed = true;
         authStatus.textContent = error.message || "Sign-in failed. Request a new link.";
       }
       session = await refreshSession();
     }
     updateUserUI();
+
+    // OAuth consent: signed-out visitors get the normal sign-in gate first;
+    // the pending /oauth/authorize query survives the magic-link round trip.
+    let onOAuthRoute = isOAuthAuthorizePath();
+    if (onOAuthRoute) {
+      saveOAuthPending(location.search);
+    } else if (hadAuthCode && session && location.pathname === "/") {
+      const pending = readOAuthPending();
+      if (pending) {
+        history.replaceState(null, "", "/oauth/authorize" + pending.search);
+        onOAuthRoute = true;
+      }
+    }
+    if (onOAuthRoute) {
+      if (config.authEnabled && !session) {
+        showAuthGate(authCallbackFailed ? undefined : "Sign in to ShowSpace to authorize this MCP client.");
+        return;
+      }
+      await startOAuthAuthorize();
+      return;
+    }
 
     const routeMatch = location.pathname.match(/^\/p\/([0-9a-f-]{36})\/?$/i);
     if (routeMatch) {
