@@ -55,9 +55,15 @@ function metadata(record) {
     title: record.title,
     project: record.project,
     description: record.description,
+    visibility: record.visibility || "private",
+    expiresAt: record.expiresAt || null,
     createdAt: record.createdAt,
     reviewUrl: PUBLIC_BASE + "/p/" + record.id
   };
+}
+
+function isActive(record) {
+  return !record.expiresAt || Date.parse(record.expiresAt) > Date.now();
 }
 
 function validId(value) {
@@ -125,7 +131,21 @@ function validatePrototype(payload) {
   if (!/<html[\s>]/i.test(html) && !/<!doctype html/i.test(html)) {
     return { status: 400, error: "Prototype must contain a complete HTML document." };
   }
-  return { value: { title, project: project || "Codex project", description, html } };
+  const visibility = payload.visibility === undefined || payload.visibility === null || payload.visibility === ""
+    ? "private"
+    : payload.visibility;
+  if (!["private", "workspace", "public_link"].includes(visibility)) {
+    return { status: 400, error: "Visibility must be private, workspace, or public_link." };
+  }
+  const rawExpires = payload.expiresAt ?? payload.expires_at;
+  let expiresAt = null;
+  if (rawExpires !== undefined && rawExpires !== null && rawExpires !== "") {
+    const time = typeof rawExpires === "string" ? Date.parse(rawExpires) : NaN;
+    if (!Number.isFinite(time)) return { status: 400, error: "Expiration must be an ISO-8601 timestamp." };
+    if (time <= Date.now()) return { status: 400, error: "Expiration must be in the future." };
+    expiresAt = new Date(time).toISOString();
+  }
+  return { value: { title, project: project || "Codex project", description, html, visibility, expiresAt } };
 }
 
 async function savePrototype(input) {
@@ -135,6 +155,8 @@ async function savePrototype(input) {
     project: input.project || "Codex project",
     description: input.description,
     html: input.html,
+    visibility: input.visibility || "private",
+    expiresAt: input.expiresAt || null,
     createdAt: new Date().toISOString()
   };
   const temporary = path.join(DATA_DIR, record.id + ".tmp");
@@ -157,7 +179,7 @@ const localMcpBackend = {
     if (result.error) throw localError(result.status, result.error);
     return savePrototype(result.value);
   },
-  list: async () => (await listRecords()).map(metadata),
+  list: async () => (await listRecords()).filter(isActive).map(metadata),
   revoke: async (id) => {
     if (!validId(id)) throw localError(404, "Prototype not found.");
     try {
@@ -183,9 +205,20 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (pathname === "/api/config" && request.method === "GET") {
+    sendJson(response, 200, { supabaseUrl: "", supabaseAnonKey: "", authEnabled: false });
+    return;
+  }
+
+  if (pathname === "/api/gallery" && request.method === "GET") {
+    const records = await listRecords();
+    sendJson(response, 200, { mine: records.filter(isActive).map(metadata), shared: [] });
+    return;
+  }
+
   if (pathname === "/api/prototypes" && request.method === "GET") {
     const records = await listRecords();
-    sendJson(response, 200, records.map(metadata));
+    sendJson(response, 200, records.filter(isActive).map(metadata));
     return;
   }
 
@@ -211,7 +244,7 @@ async function handleApi(request, response, pathname) {
   const match = pathname.match(/^\/api\/prototypes\/([^/]+)$/);
   if (match && request.method === "GET") {
     const record = await getRecord(match[1]);
-    if (!record) {
+    if (!record || !isActive(record)) {
       sendJson(response, 404, { error: "Prototype not found." });
       return;
     }

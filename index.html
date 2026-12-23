@@ -12,6 +12,22 @@
 </head>
 <body>
 
+<section class="auth-gate" id="auth-gate" aria-labelledby="auth-title">
+  <div class="auth-card">
+    <div class="brand"><span class="mark">S</span>ShowSpace</div>
+    <p class="eyebrow">Prototype review space</p>
+    <h1 id="auth-title">Sign in to ShowSpace</h1>
+    <p class="auth-lead">Publish prototypes from Codex, review them safely, and choose who can open each link.</p>
+    <form id="auth-form" novalidate>
+      <label for="auth-email">Email address</label>
+      <input id="auth-email" type="email" required autocomplete="email" placeholder="you@company.com">
+      <button class="btn btn-primary" id="auth-submit" type="submit">Email me a sign-in link</button>
+    </form>
+    <p class="auth-status" id="auth-status" role="status">Enter your email and we’ll send a one-time sign-in link.</p>
+    <p class="auth-note">No password needed. Prototypes you publish start private to your account.</p>
+  </div>
+</section>
+
 <div class="app" id="app">
   <div class="scrim" id="scrim" hidden></div>
 
@@ -29,17 +45,17 @@
       <button type="button" data-filter="all" aria-current="page">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="10" rx="2.2"/><rect x="14" y="3" width="7" height="6" rx="2.2"/><rect x="14" y="12" width="7" height="9" rx="2.2"/><rect x="3" y="16" width="8" height="5" rx="2.2"/></svg>
         Overview
-        <span class="n" data-count-all>4</span>
+        <span class="n" data-count-all>0</span>
       </button>
       <button type="button" data-filter="mine">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 3.5 8l8.5 4.5L20.5 8 12 3.5Z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/></svg>
         My prototypes
-        <span class="n" data-count-mine>3</span>
+        <span class="n" data-count-mine>0</span>
       </button>
       <button type="button" data-filter="shared">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 20v-1.6a3.9 3.9 0 0 0-3.9-3.9H6.4a3.9 3.9 0 0 0-3.9 3.9V20"/><circle cx="9" cy="7.2" r="3.4"/><path d="M21.5 20v-1.6a3.9 3.9 0 0 0-2.9-3.77"/><path d="M16.2 4a3.4 3.4 0 0 1 0 6.4"/></svg>
         Shared with me
-        <span class="n" data-count-shared>1</span>
+        <span class="n" data-count-shared>0</span>
       </button>
       <button type="button" data-filter="recent">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.4V12l3.1 1.9"/></svg>
@@ -48,10 +64,13 @@
     </nav>
 
     <div class="side-foot">
-      <button class="user" type="button">
+      <div class="user" id="user-box">
         <span class="avatar" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/></svg></span>
-        <span class="user-txt"><b>Your profile</b><span>Free workspace</span></span>
-      </button>
+        <span class="user-txt"><b id="user-email">Local workspace</b><span id="user-meta">No sign-in required</span></span>
+        <button class="icon-btn" id="sign-out" type="button" aria-label="Sign out" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5H6.5A2 2 0 0 0 4.5 6.5v11a2 2 0 0 0 2 2H14"/><path d="M10 12h9M16 8.5l3.5 3.5L16 15.5"/></svg>
+        </button>
+      </div>
     </div>
   </aside>
 
@@ -99,177 +118,19 @@
         <span class="note-ico" aria-hidden="true">
           <svg class="ico" viewBox="0 0 24 24"><path d="M12 3.2 14 9l5.8 2-5.8 2-2 5.8-2-5.8L4.2 11 10 9l2-5.8Z"/></svg>
         </span>
-        <p><b>Build in your project. Review in ShowSpace.</b> Connect Codex with MCP, then ask it to publish a self-contained prototype here.</p>
+        <p><b>Build in your project. Review in ShowSpace.</b> Connect Codex with MCP, then ask it to publish a self-contained prototype here. New prototypes stay private until you choose to share them.</p>
         <button class="btn btn-secondary" id="how" type="button">How sharing works</button>
       </div>
 
       <section class="sec" aria-labelledby="list-title">
         <div class="sec-head">
           <div>
-            <h2 class="sec-title" id="list-title">Prototypes <span class="count" id="count">4</span></h2>
-            <p class="sec-sub" id="sec-sub">3 ready to review<span class="d" aria-hidden="true">·</span>2 shared links</p>
+            <h2 class="sec-title" id="list-title">Prototypes <span class="count" id="count">0</span></h2>
+            <p class="sec-sub" id="sec-sub">0 ready to review<span class="d" aria-hidden="true">·</span>0 public links</p>
           </div>
         </div>
 
-        <div class="grid" id="grid">
-
-          <!-- 1 · Mobile contact -->
-          <article class="plate" data-owner="mine" data-title="Contact and Company details">
-            <div class="view">
-              <div class="mini">
-                <div class="m1-phone">
-                  <div class="m1-hero">
-                    <div class="m1-av">AS</div>
-                    <div class="m1-name">Anika Santos</div>
-                    <div class="m1-role">Sales Director · Vertex</div>
-                    <div class="m1-acts"><span>Call</span><span>Email</span></div>
-                  </div>
-                  <div class="m1-card">
-                    <b>Contact details</b>
-                    <div class="m1-row"><i>Phone</i><span>+1 (555) 010-4820</span></div>
-                    <div class="m1-row"><i>Work email</i><span>anika@vertex.co</span></div>
-                  </div>
-                </div>
-              </div>
-              <button class="hit" type="button" data-open aria-label="Preview Contact and Company details"></button>
-              <div class="acts">
-                <button class="icon-btn" type="button" data-copy aria-label="Copy share link for Contact and Company details">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
-                </button>
-                <button class="icon-btn" type="button" data-open aria-label="Open Contact and Company details">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
-                </button>
-              </div>
-              <span class="peek">Open preview <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg></span>
-            </div>
-            <div class="meta">
-              <button class="title" type="button" data-open>Contact and Company details</button>
-              <p class="sub">Moonbreak mobile<span class="dot" aria-hidden="true"></span>Codex prototype</p>
-              <div class="foot"><span class="time">Updated just now</span><span class="pill ok">Shared</span></div>
-            </div>
-          </article>
-
-          <!-- 2 · Sales dashboard -->
-          <article class="plate" data-owner="mine" data-title="Sales overview dashboard">
-            <div class="view">
-              <div class="mini">
-                <div class="m2-win">
-                  <div class="m2-bar"><i></i><i></i><i></i></div>
-                  <div class="m2-body">
-                    <div class="m2-rail"><i></i><i></i><i></i><i></i><i></i></div>
-                    <div class="m2-main">
-                      <div class="m2-tiles">
-                        <div class="m2-tile"><u>Revenue</u><b>$48.2k</b></div>
-                        <div class="m2-tile"><u>Orders</u><b>1,204</b></div>
-                        <div class="m2-tile"><u>Churn</u><b>1.8%</b></div>
-                      </div>
-                      <div class="m2-chart">
-                        <span style="height:36%"></span>
-                        <span style="height:52%"></span>
-                        <span style="height:44%"></span>
-                        <span style="height:68%"></span>
-                        <span style="height:58%"></span>
-                        <span style="height:82%"></span>
-                        <span style="height:72%"></span>
-                        <span style="height:94%"></span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <button class="hit" type="button" data-open aria-label="Preview Sales overview dashboard"></button>
-              <div class="acts">
-                <button class="icon-btn" type="button" data-copy aria-label="Copy share link for Sales overview dashboard">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
-                </button>
-                <button class="icon-btn" type="button" data-open aria-label="Open Sales overview dashboard">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
-                </button>
-              </div>
-              <span class="peek">Open preview <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg></span>
-            </div>
-            <div class="meta">
-              <button class="title" type="button" data-open>Sales overview dashboard</button>
-              <p class="sub">Web dashboard<span class="dot" aria-hidden="true"></span>Edited Monday</p>
-              <div class="foot"><span class="time">Updated 2 days ago</span><span class="pill ok">Shared</span></div>
-            </div>
-          </article>
-
-          <!-- 3 · Onboarding -->
-          <article class="plate" data-owner="mine" data-title="New customer onboarding">
-            <div class="view">
-              <div class="mini">
-                <div class="m3-phone">
-                  <div class="m3-prog"><i></i><i></i><i></i></div>
-                  <div class="m3-title">Let's set up your workspace</div>
-                  <div class="m3-sub">Two quick details and you're in.</div>
-                  <div class="m3-field">Company name</div>
-                  <div class="m3-field">Team size</div>
-                  <div class="m3-cta">Continue</div>
-                  <div class="m3-skip">Skip for now</div>
-                </div>
-              </div>
-              <button class="hit" type="button" data-open aria-label="Preview New customer onboarding"></button>
-              <div class="acts">
-                <button class="icon-btn" type="button" data-copy aria-label="Copy share link for New customer onboarding">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
-                </button>
-                <button class="icon-btn" type="button" data-open aria-label="Open New customer onboarding">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
-                </button>
-              </div>
-              <span class="peek">Open preview <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg></span>
-            </div>
-            <div class="meta">
-              <button class="title" type="button" data-open>New customer onboarding</button>
-              <p class="sub">Mobile flow<span class="dot" aria-hidden="true"></span>Edited Friday</p>
-              <div class="foot"><span class="time">Updated 4 days ago</span><span class="pill draft">Draft</span></div>
-            </div>
-          </article>
-
-          <!-- 4 · Team workspace -->
-          <article class="plate" data-owner="shared" data-title="Team workspace concept">
-            <div class="view">
-              <div class="mini">
-                <div class="m4-win">
-                  <div class="m4-rail"><i></i><i></i><i></i><i></i></div>
-                  <div class="m4-board">
-                    <div class="m4-col">
-                      <h4>Backlog <em>3</em></h4>
-                      <div class="m4-card"><i></i><i></i></div>
-                      <div class="m4-card"><i></i><i></i></div>
-                    </div>
-                    <div class="m4-col">
-                      <h4>In review <em>2</em></h4>
-                      <div class="m4-card hi"><i></i><i></i></div>
-                      <div class="m4-card"><i></i><i></i></div>
-                    </div>
-                    <div class="m4-col">
-                      <h4>Shipped <em>4</em></h4>
-                      <div class="m4-card"><i></i><i></i></div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <button class="hit" type="button" data-open aria-label="Preview Team workspace concept"></button>
-              <div class="acts">
-                <button class="icon-btn" type="button" data-copy aria-label="Copy share link for Team workspace concept">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15.5A2.5 2.5 0 0 1 3 13V5.5A2.5 2.5 0 0 1 5.5 3H13a2.5 2.5 0 0 1 2.5 2.5"/></svg>
-                </button>
-                <button class="icon-btn" type="button" data-open aria-label="Open Team workspace concept">
-                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg>
-                </button>
-              </div>
-              <span class="peek">Open preview <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9.5 8H16v6.5"/></svg></span>
-            </div>
-            <div class="meta">
-              <button class="title" type="button" data-open>Team workspace concept</button>
-              <p class="sub">Web app<span class="dot" aria-hidden="true"></span>Shared by Maya Chen</p>
-              <div class="foot"><span class="time">Opened yesterday</span><span class="pill shared">Shared with you</span></div>
-            </div>
-          </article>
-
-        </div>
+        <div class="grid" id="grid"></div>
 
         <div class="empty" id="empty">
           <span class="empty-ico" aria-hidden="true">
@@ -283,7 +144,7 @@
 
       <p class="foot-note">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 5 6.2v5.4c0 4 2.9 7.4 7 9.2 4.1-1.8 7-5.2 7-9.2V6.2l-7-3Z"/><path d="m9.2 11.8 2 2 3.6-3.9"/></svg>
-        <span><b>Published prototypes are stored by this ShowSpace instance.</b> Local review links work on this computer; use a public HTTPS deployment for reviewers on other devices.</span>
+        <span><b>Published prototypes are stored by this ShowSpace instance.</b> Private links open only for you, workspace links need a ShowSpace sign-in, and public links open for anyone with the link.</span>
       </p>
     </div>
   </main>
@@ -379,7 +240,18 @@ bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
       <aside class="rail" aria-label="Sharing">
         <div>
           <h2>Share this prototype</h2>
-          <p>Publish a review link that opens the prototype without an account.</p>
+          <p>Publish a review link. New links are private to your account by default.</p>
+        </div>
+
+        <div class="share-opts" id="share-opts">
+          <label class="share-label" for="visibility">Who can open the link</label>
+          <select id="visibility">
+            <option value="private" selected>Private — only you</option>
+            <option value="workspace">Signed-in ShowSpace users</option>
+            <option value="public_link">Anyone with the link</option>
+          </select>
+          <label class="share-label" for="expires">Link expires (optional)</label>
+          <input id="expires" type="datetime-local" aria-describedby="status">
         </div>
 
         <div class="linkbox">
@@ -389,13 +261,13 @@ bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
           </button>
         </div>
 
-        <p class="status" id="status" role="status">Publish this prototype to create a ShowSpace review link.</p>
+        <p class="status" id="status" role="status">Private by default. Choose who can open the link, then publish.</p>
 
         <div class="hr" aria-hidden="true"></div>
 
         <div class="fact">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
-          <span>Opens without an account</span>
+          <span id="fact-access">Only you can open this private link</span>
         </div>
         <div class="fact">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
@@ -439,7 +311,7 @@ bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
       </div>
       <div class="step">
         <span class="step-n">03</span>
-        <div><b>Publish a review link</b><p>Reviewers open the prototype in ShowSpace. A public deployment is needed for people on other devices.</p></div>
+        <div><b>Publish and choose visibility</b><p>Links start private to your account. Share with signed-in ShowSpace users or anyone with the link, and optionally set an expiration.</p></div>
       </div>
     </div>
 
@@ -455,7 +327,6 @@ bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
   <span id="toast-text"></span>
 </div>
 
-<script src="demo-contact.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

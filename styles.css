@@ -124,6 +124,7 @@ h1, h2, h3, h4, p { margin: 0; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 svg { display: block; }
+[hidden] { display: none !important; }
 ::selection { background: var(--accent); color: #fff; }
 
 .ico {
@@ -357,9 +358,10 @@ svg { display: block; }
 
 .avatar svg { width: 16px; height: 16px; stroke-width: 1.7; }
 
-.user-txt { min-width: 0; }
-.user-txt b { display: block; font-size: 12.5px; font-weight: 600; }
+.user-txt { flex: 1; min-width: 0; }
+.user-txt b { display: block; overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .user-txt span { display: block; font-size: 11.5px; color: var(--ink-3); }
+.user .icon-btn { width: 28px; height: 28px; flex: none; margin-left: auto; }
 
 /* ---- Main column ------------------------------------------ */
 
@@ -1775,3 +1777,125 @@ h1 {
   .connect-warning { display: block; }
   .connect-warning span { display: block; margin-top: 5px; }
 }
+
+/* ============================================================
+   Auth gate and hosted sign-in
+   ============================================================ */
+
+.auth-gate {
+  display: none;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.auth-gate.on { display: grid; }
+.auth-locked .app { display: none; }
+
+.auth-card {
+  width: min(440px, 100%);
+  padding: 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+}
+
+.auth-card .brand { padding: 0 0 28px; }
+
+.auth-card h1 {
+  font-size: clamp(25px, 5vw, 31px);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+
+.auth-lead {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+#auth-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+#auth-form label {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+#auth-form input {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+}
+
+#auth-form input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+#auth-form .btn {
+  height: 44px;
+  margin-top: 4px;
+}
+
+.auth-status {
+  min-height: 20px;
+  margin-top: 14px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.auth-note {
+  margin-top: 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ============================================================
+   Visibility and expiry options in the review rail
+   ============================================================ */
+
+.share-opts { display: grid; gap: 6px; }
+
+.share-label {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.share-opts select,
+.share-opts input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.share-opts select:focus-visible,
+.share-opts input:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.share-opts + .linkbox { margin-top: 2px; }

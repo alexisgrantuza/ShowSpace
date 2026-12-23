@@ -1,6 +1,6 @@
 # ShowSpace MCP — Modern SaaS Plan
 
-> Living implementation plan. Last revised: 2026-12-23 (v0.2)
+> Living implementation plan. Last revised: 2026-12-23 (v0.3)
 
 ## Goal
 
@@ -80,19 +80,19 @@ Principles: one shared validation/store module for local + hosted + MCP; OAuth f
 | R-4 | `[x]` | Tool calls resolve token → owner → storage via the shared store module (no duplicated fetch logic in MCP layer) | Hosted `/mcp` uses `lib/prototype-store.mjs` via `lib/mcp-http.mjs`; local `/mcp` and local REST share validation/save; stdio is a thin client over the shared REST API; tool definitions live in `lib/mcp-tools.mjs`. |
 | R-5 | `[x]` | Replace the Connect Codex panel: show the remote server URL + copy-paste Codex registration command; remove `cd C:\Users\Admin\...` and `npm start` from the hosted dialog; keep manual-token flow as an "Advanced" fallback | Panel contains no machine-specific path; generated config uses `[mcp_servers.showspace]` + `/mcp` + bearer header (or `bearer_token_env_var` on hosted without a token); a second user can connect from the copied text. |
 | R-6 | `[x]` | Decide whether stdio `mcp-server.mjs` stays as a thin client/shim for local use | Decision recorded in Decisions log (D-3): keep as optional local stdio + REST bridge; local `server.mjs` also serves `/mcp`. |
-| R-7 | `[~]` | Automated MCP smoke test (spawn or HTTP client): initialize, tools/list, publish, list, revoke, 401 case, >300 KB rejection | `npm test` runs 11 tests green locally (hosted handler, official MCP client legacy + auto, Vercel pre-parsed body, local stdio, local `/mcp`). Pending: CI workflow (repo has no `.github/` yet). |
+| R-7 | `[~]` | Automated MCP smoke test (spawn or HTTP client): initialize, tools/list, publish, list, revoke, 401 case, >300 KB rejection | `npm test` runs 15 tests green locally (hosted handler, official MCP client legacy + auto, Vercel pre-parsed body, local stdio, local `/mcp`, auth/visibility/gallery/expiry). Pending: CI workflow (repo has no `.github/` yet). |
 
-## Phase 2 — Accounts, visibility, sharing (0/7)
+## Phase 2 — Accounts, visibility, sharing (5/7)
 
 | ID | Status | Task | Acceptance criteria |
 | --- | --- | --- | --- |
-| A-1 | `[ ]` | Add sign-in to the web app using Supabase Auth (email magic link or OAuth provider) | Signed-out visitor sees landing/viewer; signed-in user sees their gallery |
-| A-2 | `[ ]` | Add `visibility` to prototypes: `private`, `workspace`, `public_link` (default chosen in D-2) + optional `expires_at` | Stored in DB with constraint; API filters by viewer's access |
-| A-3 | `[ ]` | Introduce workspace/team membership table (or explicitly single-owner + viewers) and RLS policies for direct Supabase access | Policies tested: user A cannot read user B's private prototype via REST or PostgREST |
-| A-4 | `[ ]` | Gallery loads the signed-in user's + shared prototypes from the session, not from a pasted `sessionStorage` token | Signed-in user sees prototypes published from Codex appear on refresh without pasting anything |
-| A-5 | `[ ]` | Replace static "Shared with me" cards with real shared data, or remove the filter until it is real | No fabricated prototypes/people in the gallery UI |
-| A-6 | `[ ]` | Public `/p/:id` honors visibility: serves `public_link` and `workspace` (for members) only; revoked/expired/private → friendly not-found, not leaked metadata | Incognito window can open public link; private ID returns 404 |
-| A-7 | `[ ]` | Let the MCP publish tool set visibility/share options; default must not expose prototypes publicly without consent | Codex can publish private by default and flip to public link on request |
+| A-1 | `[~]` | Add sign-in to the web app using Supabase Auth (email magic link or OAuth provider) | Implemented browser magic-link + PKCE flow (`/api/config`, `/auth/v1/otp`, `/auth/v1/token?grant_type=pkce` with `auth_code`/`code_verifier`, session refresh, signed-out landing gate, sidebar user/sign-out). Pending live Supabase redirect URL allowlist + `SUPABASE_ANON_KEY` env + smoke check. |
+| A-2 | `[x]` | Add `visibility` to prototypes: `private`, `workspace`, `public_link` (default chosen in D-2) + optional `expires_at` | Added migration (`20261223120000_add_visibility_and_rls.sql`), schema constraint/backfill, API/MCP validation, default `private`, future ISO-8601 expiry, and read filtering; covered by mock Supabase tests (pending migration apply on live project). |
+| A-3 | `[~]` | Introduce workspace/team membership table (or explicitly single-owner + viewers) and RLS policies for direct Supabase access | D-2 chosen: single owner + signed-in viewers, no membership table. RLS policies added for anon `public_link`, authenticated `workspace`, and owner rows (tokens remain server-only). Pending applying migration to Supabase and verifying PostgREST policies live. |
+| A-4 | `[x]` | Gallery loads the signed-in user's + shared prototypes from the session, not from a pasted `sessionStorage` token | `api/gallery.mjs` returns `{mine, shared}` for bearer session/token; app sends session access token and loads real gallery (local mode falls back to `/api/prototypes`); tests cover scoping and shared visibility. |
+| A-5 | `[x]` | Replace static "Shared with me" cards with real shared data, or remove the filter until it is real | Removed all four static demo plates, `DEMOS` data/wiring, and `demo-contact.js` loading; gallery renders only real owned/shared prototypes. |
+| A-6 | `[x]` | Public `/p/:id` honors visibility: serves `public_link` and `workspace` (for members) only; revoked/expired/private → friendly not-found, not leaked metadata | `getPublicPrototype` enforces owner-only private, signed-in workspace, public_link anyone, active+unexpired; `/p/:id` sends session bearer when signed in, shows sign-in gate for workspace links to signed-out visitors, and 404s/not-found without metadata leaks. |
+| A-7 | `[x]` | Let the MCP publish tool set visibility/share options; default must not expose prototypes publicly without consent | `publish_prototype` accepts `visibility` enum + optional `expiresAt`, defaults to `private`, warns to ask before wider sharing, and returns visibility-specific link text; review rail adds visibility/expiry controls defaulting to private. |
 
 ## Phase 3 — Tool lifecycle & MCP quality (0/8)
 
@@ -132,10 +132,11 @@ Principles: one shared validation/store module for local + hosted + MCP; OAuth f
 | ID | Question | Options | Decision | Date |
 | --- | --- | --- | --- | --- |
 | D-1 | Auth first vs endpoint first | (a) `/mcp` with personal tokens first, OAuth second; (b) OAuth first | **(a)** — shipped remote `/mcp` with `ss_live_` bearer tokens first (R-1/R-3); OAuth split into R-2a..R-2e. Codex 0.179 accepts remote `url`, `http_headers`, and `codex mcp login` with DCR/CIMD. | 2026-12-23 |
-| D-2 | Sharing model | (a) single owner + public link + signed-in viewers; (b) workspaces/teams with roles | Pending | — |
+| D-2 | Sharing model | (a) single owner + public link + signed-in viewers; (b) workspaces/teams with roles | **(a)** — single owner + signed-in viewers; no workspace/membership table. `private` = owner only; `workspace` = any signed-in ShowSpace user; `public_link` = anyone with the link. | 2026-12-23 |
 | D-3 | Local `npm start` mode | (a) keep with parity; (b) dev-only, hosted is default; (c) drop | **(a)** — keep as optional local/dev mode: local server serves `/mcp` and `DELETE /api/prototypes/:id`; hosted is the documented default; stdio stays as an optional local bridge. | 2026-12-23 |
 | D-4 | Prototype payload approach | (a) Storage + larger single file; (b) Storage + asset API; (c) keep 300 KB inline | Pending | — |
-| D-5 | Default prototype visibility | (a) private to owner; (b) public link immediately | Pending | — |
+| D-5 | Default prototype visibility | (a) private to owner; (b) public link immediately | **(a)** — new prototypes default `private`; migration backfills existing rows to `public_link` so previously shared review links keep working. | 2026-12-23 |
+| D-6 | Browser auth mechanism for hosted UI | (a) Supabase Auth magic link PKCE directly from browser using public config; (b) server-side OAuth callback; (c) proxy all auth through Vercel | **(a)** — browser talks to Supabase Auth with URL + anon/publishable key from `/api/config`, exchanges PKCE code (`auth_code` + `code_verifier`), stores session and sends access token as Bearer; server verifies via `/auth/v1/user`. | 2026-12-23 |
 
 ## Risks / notes
 
@@ -151,15 +152,16 @@ Principles: one shared validation/store module for local + hosted + MCP; OAuth f
 | --- | --- | --- |
 | 0 — Security & hygiene | 3 | 5 |
 | 1 — Remote MCP + auth | 4 | 11 |
-| 2 — Accounts & sharing | 0 | 7 |
+| 2 — Accounts & sharing | 5 | 7 |
 | 3 — Tool lifecycle | 0 | 8 |
 | 4 — Assets & limits | 0 | 5 |
 | 5 — Polish & ops | 0 | 5 |
-| **Total** | **7** | **41** |
+| **Total** | **12** | **41** |
 
-Phase 0 notes: P0-1 blocked on confirming key rotation; P0-3 secret guard still open. Phase 1 notes: R-1 and R-7 in progress (deploy smoke check, CI workflow); R-2a..R-2e open.
+Phase 0 notes: P0-1 blocked on confirming key rotation; P0-3 secret guard still open. Phase 1 notes: R-1 pending deploy smoke check of live `/mcp`; R-7 in progress pending CI workflow; R-2a..R-2e open. Phase 2 notes: A-1 pending live Supabase redirect URL allowlist/env; A-3 pending applying visibility/RLS migration to Supabase and verifying PostgREST policies; host env needs `SUPABASE_ANON_KEY`; tests use mock Supabase (15 green).
 
 ## Revision log
 
+- **v0.3 — 2026-12-23** — Implemented Phase 2 in the working tree: visibility/expiry migration with backfill + RLS (`20261223120000_add_visibility_and_rls.sql`), `/api/config` and `/api/gallery`, session/token auth in `lib/prototype-store.mjs`, visibility-aware `/p/:id` and MCP publish options defaulting to private, browser magic-link PKCE auth + signed-out gate + real gallery, removal of static demo plates, visibility/expiry UI, mock Supabase session/filter support, and 15 green tests. Recorded D-2, D-5, D-6; marked A-2/A-4/A-5/A-6/A-7 done, A-1/A-3 in progress pending live Supabase configuration/RLS verification.
 - **v0.2 — 2026-12-23** — Implemented Phase 1 remote `/mcp` endpoint (`api/mcp.mjs`, `lib/mcp-tools.mjs`, `lib/mcp-http.mjs`, `lib/node-http-adapter.mjs`, `/mcp` rewrite in `vercel.json`), local `/mcp` + `DELETE` parity in `server.mjs`, rewritten Connect dialog/README; added `tests/` suite with mock Supabase (11 tests green, incl. official MCP client legacy + auto negotiation). Split R-2 into R-2a..R-2e; recorded D-1 and D-3; updated Phase 0/1 statuses. P0-1 still unverified (rotation), P0-3 still open; live `/mcp` smoke check pending deploy.
 - **v0.1 — 2026-12-23** — Initial plan created from the audit of `codex/hosted-publishing` @ `98eaef9`; baseline verified against local stdio MCP probe and the live Vercel deployment.

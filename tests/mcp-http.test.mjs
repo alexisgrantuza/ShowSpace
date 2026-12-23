@@ -5,12 +5,18 @@ import { createHash } from "node:crypto";
 import { startMockSupabase } from "./mock-supabase.mjs";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import mcpEndpoint from "../api/mcp.mjs";
+import configEndpoint from "../api/config.mjs";
+import galleryEndpoint from "../api/gallery.mjs";
+import prototypesEndpoint from "../api/prototypes/index.mjs";
 import prototypeById from "../api/prototypes/[id].mjs";
 
 const OWNER_ONE = "11111111-1111-4111-8111-111111111111";
 const OWNER_TWO = "22222222-2222-4222-8222-222222222222";
 const TOKEN_ONE = "ss_live_" + "a".repeat(43);
 const TOKEN_TWO = "ss_live_" + "b".repeat(43);
+// Bearer values shaped like Supabase access tokens; the mock maps them to users.
+const SESSION_ONE = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.session-one";
+const SESSION_TWO = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIyIn0.session-two";
 const PUBLIC_URL = "https://showspace.test";
 
 const SMALL_HTML = "<!doctype html><html><head><title>Probe</title></head><body><h1>Hello</h1></body></html>";
@@ -82,13 +88,19 @@ async function callTool(base, name, args, options) {
 before(async () => {
   supabase = await startMockSupabase({
     secretKey: "sb_secret_test",
+    anonKey: "sb_publishable_test",
     tokens: [
       { owner_id: OWNER_ONE, token_hash: sha256(TOKEN_ONE) },
       { owner_id: OWNER_TWO, token_hash: sha256(TOKEN_TWO) }
+    ],
+    sessions: [
+      { access_token: SESSION_ONE, id: OWNER_ONE, email: "one@showspace.test" },
+      { access_token: SESSION_TWO, id: OWNER_TWO, email: "two@showspace.test" }
     ]
   });
   process.env.SUPABASE_URL = supabase.url;
   process.env.SUPABASE_SECRET_KEY = "sb_secret_test";
+  process.env.SUPABASE_ANON_KEY = "sb_publishable_test";
   process.env.SHOWSPACE_PUBLIC_URL = PUBLIC_URL;
 
   apiServer = http.createServer(async (request, response) => {
@@ -96,6 +108,24 @@ before(async () => {
     try {
       if (url.pathname === "/mcp") {
         await mcpEndpoint(request, response);
+        return;
+      }
+      if (request.method === "POST" && url.pathname.startsWith("/api/")) {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const text = Buffer.concat(chunks).toString("utf8");
+        request.body = text ? JSON.parse(text) : undefined;
+      }
+      if (url.pathname === "/api/config") {
+        await configEndpoint(request, response);
+        return;
+      }
+      if (url.pathname === "/api/gallery") {
+        await galleryEndpoint(request, response);
+        return;
+      }
+      if (url.pathname === "/api/prototypes") {
+        await prototypesEndpoint(request, response);
         return;
       }
       const match = url.pathname.match(/^\/api\/prototypes\/([^/]+)$/);
@@ -171,18 +201,21 @@ test("serves MCP initialize and tools/list over Streamable HTTP", async () => {
   assert.ok(publish.inputSchema.properties.html, "publish_prototype should advertise its html input");
 });
 
-test("publishes, lists, serves publicly, and revokes through MCP", async () => {
+test("publishes a public link, lists, serves publicly, and revokes through MCP", async () => {
   const published = await callTool(apiBase, "publish_prototype", {
     title: "Probe prototype",
     project: "Probe",
     description: "End-to-end check",
-    html: SMALL_HTML
+    html: SMALL_HTML,
+    visibility: "public_link"
   });
   assert.equal(published.isError, undefined);
   const record = published.structuredContent;
   assert.equal(record.title, "Probe prototype");
   assert.equal(record.project, "Probe");
+  assert.equal(record.visibility, "public_link");
   assert.equal(record.reviewUrl, `${PUBLIC_URL}/p/${record.id}`);
+  assert.match(published.content[0].text, /Anyone with the review link can open it/);
   assert.match(published.content[0].text, /Review link: https:\/\/showspace\.test\/p\//);
 
   const listed = await callTool(apiBase, "list_prototypes", {});
@@ -194,6 +227,7 @@ test("publishes, lists, serves publicly, and revokes through MCP", async () => {
   const publicRecord = await publicResponse.json();
   assert.equal(publicRecord.html, SMALL_HTML);
   assert.equal(publicRecord.title, "Probe prototype");
+  assert.equal(publicRecord.visibility, "public_link");
 
   const revoked = await callTool(apiBase, "revoke_prototype", { id: record.id });
   assert.equal(revoked.isError, undefined);
@@ -209,6 +243,7 @@ test("publishes, lists, serves publicly, and revokes through MCP", async () => {
 test("scopes every tool to the token owner", async () => {
   const published = await callTool(apiBase, "publish_prototype", { title: "Owner one only", html: SMALL_HTML });
   const record = published.structuredContent;
+  assert.equal(record.visibility, "private");
 
   const otherList = await callTool(apiBase, "list_prototypes", {}, { token: TOKEN_TWO });
   assert.deepEqual(otherList.structuredContent.prototypes, []);
@@ -217,8 +252,14 @@ test("scopes every tool to the token owner", async () => {
   assert.equal(otherRevoke.isError, true);
   assert.match(otherRevoke.content[0].text, /Prototype not found/);
 
-  const stillPublic = await fetch(`${apiBase}/api/prototypes/${record.id}`);
-  assert.equal(stillPublic.status, 200);
+  const anonymous = await fetch(`${apiBase}/api/prototypes/${record.id}`);
+  assert.equal(anonymous.status, 404);
+
+  const ownerSession = await fetch(`${apiBase}/api/prototypes/${record.id}`, {
+    headers: { authorization: "Bearer " + SESSION_ONE }
+  });
+  assert.equal(ownerSession.status, 200);
+  assert.equal((await ownerSession.json()).html, SMALL_HTML);
 
   await callTool(apiBase, "revoke_prototype", { id: record.id });
 });
@@ -299,3 +340,191 @@ for (const mode of ["legacy", "auto"]) {
     }
   });
 }
+
+test("new prototypes default to private and are visible only to their owner", async () => {
+  const published = await callTool(apiBase, "publish_prototype", { title: "Private default", html: SMALL_HTML });
+  assert.equal(published.isError, undefined);
+  const record = published.structuredContent;
+  assert.equal(record.visibility, "private");
+  assert.equal(record.expiresAt, null);
+  assert.match(published.content[0].text, /Private to your ShowSpace account/);
+
+  const anonymous = await fetch(`${apiBase}/api/prototypes/${record.id}`);
+  assert.equal(anonymous.status, 404);
+
+  const otherSession = await fetch(`${apiBase}/api/prototypes/${record.id}`, {
+    headers: { authorization: "Bearer " + SESSION_TWO }
+  });
+  assert.equal(otherSession.status, 404);
+
+  const otherToken = await fetch(`${apiBase}/api/prototypes/${record.id}`, {
+    headers: { authorization: "Bearer " + TOKEN_TWO }
+  });
+  assert.equal(otherToken.status, 404);
+
+  const ownerSession = await fetch(`${apiBase}/api/prototypes/${record.id}`, {
+    headers: { authorization: "Bearer " + SESSION_ONE }
+  });
+  assert.equal(ownerSession.status, 200);
+  assert.equal((await ownerSession.json()).html, SMALL_HTML);
+
+  const ownerGallery = await fetch(`${apiBase}/api/gallery`, {
+    headers: { authorization: "Bearer " + SESSION_ONE }
+  });
+  assert.equal(ownerGallery.status, 200);
+  const ownerPayload = await ownerGallery.json();
+  assert.ok(ownerPayload.mine.some((item) => item.id === record.id));
+  assert.ok(!ownerPayload.shared.some((item) => item.id === record.id));
+
+  const otherGallery = await fetch(`${apiBase}/api/gallery`, {
+    headers: { authorization: "Bearer " + SESSION_TWO }
+  });
+  const otherPayload = await otherGallery.json();
+  assert.ok(!otherPayload.mine.some((item) => item.id === record.id));
+  assert.ok(!otherPayload.shared.some((item) => item.id === record.id));
+
+  await callTool(apiBase, "revoke_prototype", { id: record.id });
+});
+
+test("workspace prototypes are readable by signed-in users and appear in shared galleries", async () => {
+  const published = await callTool(apiBase, "publish_prototype", {
+    title: "Workspace probe",
+    html: SMALL_HTML,
+    visibility: "workspace"
+  });
+  assert.equal(published.isError, undefined);
+  const record = published.structuredContent;
+  assert.equal(record.visibility, "workspace");
+  assert.match(published.content[0].text, /Shared with signed-in ShowSpace users/);
+
+  const anonymous = await fetch(`${apiBase}/api/prototypes/${record.id}`);
+  assert.equal(anonymous.status, 404);
+
+  const otherSession = await fetch(`${apiBase}/api/prototypes/${record.id}`, {
+    headers: { authorization: "Bearer " + SESSION_TWO }
+  });
+  assert.equal(otherSession.status, 200);
+  assert.equal((await otherSession.json()).html, SMALL_HTML);
+
+  const ownerGallery = await fetch(`${apiBase}/api/gallery`, {
+    headers: { authorization: "Bearer " + SESSION_ONE }
+  });
+  const ownerPayload = await ownerGallery.json();
+  assert.ok(ownerPayload.mine.some((item) => item.id === record.id));
+  assert.ok(!ownerPayload.shared.some((item) => item.id === record.id));
+
+  const otherGallery = await fetch(`${apiBase}/api/gallery`, {
+    headers: { authorization: "Bearer " + SESSION_TWO }
+  });
+  const otherPayload = await otherGallery.json();
+  assert.ok(!otherPayload.mine.some((item) => item.id === record.id));
+  assert.ok(otherPayload.shared.some((item) => item.id === record.id));
+
+  await callTool(apiBase, "revoke_prototype", { id: record.id });
+});
+
+test("validates visibility and expiration, and hides expired prototypes", async () => {
+  const badVisibility = await callTool(apiBase, "publish_prototype", {
+    title: "Bad visibility",
+    html: SMALL_HTML,
+    visibility: "team"
+  });
+  assert.equal(badVisibility.isError, true);
+  assert.match(badVisibility.content[0].text, /visibility.*private.*workspace.*public_link/is);
+
+  const pastExpiry = await callTool(apiBase, "publish_prototype", {
+    title: "Past expiry",
+    html: SMALL_HTML,
+    expiresAt: "2020-01-01T00:00:00Z"
+  });
+  assert.equal(pastExpiry.isError, true);
+  assert.match(pastExpiry.content[0].text, /future/);
+
+  const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const published = await callTool(apiBase, "publish_prototype", {
+    title: "Expiring probe",
+    html: SMALL_HTML,
+    visibility: "public_link",
+    expiresAt: future
+  });
+  assert.equal(published.isError, undefined);
+  const record = published.structuredContent;
+  assert.equal(record.visibility, "public_link");
+  assert.equal(record.expiresAt, future);
+
+  const beforeExpiry = await fetch(`${apiBase}/api/prototypes/${record.id}`);
+  assert.equal(beforeExpiry.status, 200);
+
+  const stored = supabase.state.prototypes.find((row) => row.id === record.id);
+  assert.ok(stored);
+  stored.expires_at = "2020-01-01T00:00:00.000Z";
+
+  const afterExpiry = await fetch(`${apiBase}/api/prototypes/${record.id}`);
+  assert.equal(afterExpiry.status, 404);
+
+  const gallery = await fetch(`${apiBase}/api/gallery`, {
+    headers: { authorization: "Bearer " + SESSION_ONE }
+  });
+  const payload = await gallery.json();
+  assert.ok(!payload.mine.some((item) => item.id === record.id));
+  assert.ok(!payload.shared.some((item) => item.id === record.id));
+
+  const listed = await callTool(apiBase, "list_prototypes", {});
+  assert.ok(!listed.structuredContent.prototypes.some((item) => item.id === record.id));
+});
+
+test("config exposes public auth settings and REST endpoints accept Supabase sessions", async () => {
+  const configResponse = await fetch(`${apiBase}/api/config`);
+  assert.equal(configResponse.status, 200);
+  const publicConfig = await configResponse.json();
+  assert.deepEqual(publicConfig, {
+    supabaseUrl: supabase.url,
+    supabaseAnonKey: "sb_publishable_test",
+    authEnabled: true
+  });
+  assert.ok(!JSON.stringify(publicConfig).includes("sb_secret_test"));
+
+  const unauthenticated = await fetch(`${apiBase}/api/prototypes`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "No session", html: SMALL_HTML })
+  });
+  assert.equal(unauthenticated.status, 401);
+
+  const anonymousGallery = await fetch(`${apiBase}/api/gallery`);
+  assert.equal(anonymousGallery.status, 401);
+
+  const invalidSession = await fetch(`${apiBase}/api/gallery`, {
+    headers: { authorization: "Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.unknown-session" }
+  });
+  assert.equal(invalidSession.status, 401);
+
+  const created = await fetch(`${apiBase}/api/prototypes`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + SESSION_ONE },
+    body: JSON.stringify({ title: "Session publish", html: SMALL_HTML })
+  });
+  assert.equal(created.status, 201);
+  const record = await created.json();
+  assert.equal(record.visibility, "private");
+
+  const listed = await fetch(`${apiBase}/api/prototypes`, {
+    headers: { authorization: "Bearer " + SESSION_ONE }
+  });
+  assert.equal(listed.status, 200);
+  const owned = await listed.json();
+  assert.ok(owned.some((item) => item.id === record.id));
+
+  const gallery = await fetch(`${apiBase}/api/gallery`, {
+    headers: { authorization: "Bearer " + SESSION_ONE }
+  });
+  assert.equal(gallery.status, 200);
+  assert.ok((await gallery.json()).mine.some((item) => item.id === record.id));
+
+  const deleted = await fetch(`${apiBase}/api/prototypes/${record.id}`, {
+    method: "DELETE",
+    headers: { authorization: "Bearer " + SESSION_ONE }
+  });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { id: record.id, revoked: true });
+});

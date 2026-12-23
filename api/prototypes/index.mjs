@@ -16,7 +16,7 @@ export default async function handler(request, response) {
     }
     const ownerId = await authenticateRequest(request);
     if (!ownerId) {
-      sendJson(response, 401, { error: "A valid ShowSpace API token is required." });
+      sendJson(response, 401, { error: "Sign in or provide a valid ShowSpace API token." });
       return;
     }
     if (request.method === "GET") {

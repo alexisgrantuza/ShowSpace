@@ -145,6 +145,35 @@ test("local stdio MCP server publishes, lists, and revokes against npm start", a
   assert.equal(oversize.result.isError, true);
   assert.match(oversize.result.content[0].text, /300 KB or smaller/);
   assert.doesNotMatch(oversize.result.content[0].text, /SHOWSPACE_API_TOKEN/);
+
+  const invalidVisibility = await session.request("tools/call", {
+    name: "publish_prototype",
+    arguments: { title: "Bad visibility", html: SMALL_HTML, visibility: "team" }
+  });
+  assert.equal(invalidVisibility.result.isError, true);
+
+  const pastExpiry = await session.request("tools/call", {
+    name: "publish_prototype",
+    arguments: { title: "Past expiry", html: SMALL_HTML, expiresAt: "2020-01-01T00:00:00Z" }
+  });
+  assert.equal(pastExpiry.result.isError, true);
+  assert.match(pastExpiry.result.content[0].text, /future/);
+
+  const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const shared = await session.request("tools/call", {
+    name: "publish_prototype",
+    arguments: { title: "Local workspace prototype", html: SMALL_HTML, visibility: "workspace", expiresAt: future }
+  });
+  assert.equal(shared.result.isError, undefined);
+  assert.equal(shared.result.structuredContent.visibility, "workspace");
+  assert.equal(shared.result.structuredContent.expiresAt, future);
+
+  const config = await fetch(`http://127.0.0.1:${port}/api/config`).then((response) => response.json());
+  assert.equal(config.authEnabled, false);
+
+  const gallery = await fetch(`http://127.0.0.1:${port}/api/gallery`).then((response) => response.json());
+  assert.ok(Array.isArray(gallery.mine) && gallery.mine.length >= 1);
+  assert.deepEqual(gallery.shared, []);
 });
 
 test("local /mcp endpoint serves the official MCP client without a token", async (t) => {

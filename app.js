@@ -28,7 +28,21 @@
   const connectWrap = $("#connect-wrap");
   const codexConfig = $("#codex-config");
   const apiTokenInput = $("#api-token");
+  const shareOpts = $("#share-opts");
+  const visibilitySelect = $("#visibility");
+  const expiresInput = $("#expires");
+  const factAccess = $("#fact-access");
+  const authGate = $("#auth-gate");
+  const authForm = $("#auth-form");
+  const authEmail = $("#auth-email");
+  const authStatus = $("#auth-status");
+  const userBox = $("#user-box");
+  const userEmail = $("#user-email");
+  const userMeta = $("#user-meta");
+  const signOutBtn = $("#sign-out");
   const API_TOKEN_KEY = "showspaceApiToken";
+  const AUTH_SESSION_KEY = "showspaceSession";
+  const PKCE_KEY = "showspacePkceVerifier";
 
   const MAX_BYTES = 300 * 1024;
 
@@ -37,7 +51,12 @@
   let device = "desktop";
   let lastFocus = null;
   let toastTimer;
+  let config = { supabaseUrl: "", supabaseAnonKey: "", authEnabled: false };
+  let session = null;
+  let refreshPromise = null;
 
+  // Kept only for generating the Codex MCP config snippet. The gallery and
+  // publishing use the signed-in Supabase session instead.
   function getApiToken() {
     try {
       return sessionStorage.getItem(API_TOKEN_KEY) || "";
@@ -46,12 +65,168 @@
     }
   }
 
-  function apiHeaders(json = false) {
+  function saveSession(payload) {
+    const expiresIn = Number(payload.expires_in) || 3600;
+    const next = {
+      access_token: payload.access_token,
+      refresh_token: payload.refresh_token || "",
+      expires_at: Date.now() + expiresIn * 1000,
+      user: payload.user || null
+    };
+    try {
+      localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(next));
+    } catch {
+      // The session still works for this page load even if storage is blocked.
+    }
+    session = next;
+    return next;
+  }
+
+  function loadStoredSession() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) || "null");
+      return parsed && typeof parsed.access_token === "string" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function clearSession() {
+    try {
+      localStorage.removeItem(AUTH_SESSION_KEY);
+      localStorage.removeItem(PKCE_KEY);
+    } catch {
+      // Ignore storage failures when signing out.
+    }
+    session = null;
+  }
+
+  async function refreshSession() {
+    if (!config.authEnabled || !session) return null;
+    if (session.expires_at && session.expires_at > Date.now() + 60000) return session;
+    if (!session.refresh_token) {
+      clearSession();
+      return null;
+    }
+    if (refreshPromise) return refreshPromise;
+    refreshPromise = (async () => {
+      try {
+        const response = await fetch(config.supabaseUrl + "/auth/v1/token?grant_type=refresh_token", {
+          method: "POST",
+          headers: {
+            apikey: config.supabaseAnonKey,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({ refresh_token: session.refresh_token })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.access_token) {
+          clearSession();
+          return null;
+        }
+        return saveSession(payload);
+      } catch {
+        return session && session.expires_at > Date.now() ? session : null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+    return refreshPromise;
+  }
+
+  async function apiHeaders(json = false) {
     const headers = {};
     if (json) headers["content-type"] = "application/json";
-    const token = getApiToken();
-    if (token) headers.authorization = "Bearer " + token;
+    const active = config.authEnabled ? await refreshSession() : session;
+    if (active?.access_token) headers.authorization = "Bearer " + active.access_token;
     return headers;
+  }
+
+  async function sendMagicLink(email) {
+    if (!config.authEnabled) throw new Error("ShowSpace sign-in is not configured.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error("Enter a valid email address.");
+    }
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error("This browser cannot create a secure sign-in link.");
+    }
+    const verifier = toUrlSafe(window.crypto.getRandomValues(new Uint8Array(48)));
+    const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+    const challenge = toUrlSafe(new Uint8Array(digest));
+    try {
+      localStorage.setItem(PKCE_KEY, verifier);
+    } catch {
+      throw new Error("This browser could not store the sign-in request.");
+    }
+    const redirectTo = location.origin + location.pathname;
+    const response = await fetch(
+      config.supabaseUrl + "/auth/v1/otp?redirect_to=" + encodeURIComponent(redirectTo),
+      {
+        method: "POST",
+        headers: {
+          apikey: config.supabaseAnonKey,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({
+          email,
+          create_user: true,
+          code_challenge: challenge,
+          code_challenge_method: "s256"
+        })
+      }
+    );
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(
+        payload.error_description || payload.msg || payload.error || "Could not send the sign-in link."
+      );
+    }
+  }
+
+  async function completeAuthCallback() {
+    const params = new URLSearchParams(location.search);
+    const code = params.get("code");
+    const authError = params.get("error_description") || params.get("error");
+    if (!code && !authError) return;
+    const cleanUrl = () => {
+      params.delete("code");
+      params.delete("error");
+      params.delete("error_description");
+      params.delete("state");
+      const query = params.toString();
+      history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + location.hash);
+    };
+    if (authError) {
+      cleanUrl();
+      throw new Error(authError);
+    }
+    let verifier = "";
+    try {
+      verifier = localStorage.getItem(PKCE_KEY) || "";
+      localStorage.removeItem(PKCE_KEY);
+    } catch {
+      verifier = "";
+    }
+    if (!verifier) {
+      cleanUrl();
+      throw new Error("This sign-in link was opened in a different browser. Request a new link.");
+    }
+    const response = await fetch(config.supabaseUrl + "/auth/v1/token?grant_type=pkce", {
+      method: "POST",
+      headers: {
+        apikey: config.supabaseAnonKey,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ auth_code: code, code_verifier: verifier })
+    });
+    const payload = await response.json().catch(() => ({}));
+    cleanUrl();
+    if (!response.ok || !payload.access_token) {
+      throw new Error(
+        payload.error_description || payload.msg || payload.error || "That sign-in link is invalid or has expired."
+      );
+    }
+    saveSession(payload);
   }
 
   function updateCodexConfig(token = getApiToken()) {
@@ -70,99 +245,6 @@
     }
     codexConfig.value = lines.join("\n");
   }
-
-  /* ----------------------------------------------------------
-     Demo prototypes (self-contained, previewed in the sandbox)
-     ---------------------------------------------------------- */
-
-  // Real prototype built in Codex (see demo-contact.js and prototypes/contact-company-details.html).
-  const CONTACT_DEMO =
-    window.SHOWSPACE_CONTACT_PROTOTYPE ||
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact details</title></head><body><main><h1>Anika Santos</h1><p>Sales Director · Vertex Solutions</p></main></body></html>`;
-
-  const DASHBOARD_DEMO = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sales overview</title><style>
-  *{box-sizing:border-box}
-  body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#0f2b24;background:#f6faf8}
-  .wrap{display:flex;min-height:100vh}
-  .rail{width:212px;flex:none;padding:22px 16px;background:#fff;border-right:1px solid #e6f0ec}
-  .logo{width:34px;height:34px;border-radius:10px;background:#0e9f6e;margin:0 0 26px 6px}
-  .rail a{display:block;padding:9px 12px;border-radius:9px;color:#5d7a72;text-decoration:none;margin-bottom:3px;font-size:13px;font-weight:500}
-  .rail a.on{background:#eaf7f2;color:#0b6b4f;font-weight:600}
-  main{flex:1;min-width:0;padding:30px}
-  h1{font-size:23px;margin:0 0 4px;letter-spacing:-.025em}
-  .sub{color:#6b8b82;margin:0 0 24px;font-size:13px}
-  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
-  .tile{padding:16px;border:1px solid #e2efe9;border-radius:14px;background:#fff}
-  .tile small{color:#6b8b82;font-size:12px}
-  .tile b{display:block;font-size:26px;margin-top:6px;letter-spacing:-.03em}
-  .chart{display:flex;align-items:flex-end;gap:10px;height:190px;padding:18px;border:1px solid #e2efe9;border-radius:14px;background:#fff}
-  .chart span{flex:1;border-radius:6px 6px 2px 2px;background:#0e9f6e;opacity:.85}
-  @media(max-width:720px){.rail{display:none}.tiles{grid-template-columns:1fr}main{padding:20px}}
-  </style></head><body><div class="wrap">
-  <aside class="rail"><div class="logo"></div><a class="on">Overview</a><a>Orders</a><a>Customers</a><a>Reports</a><a>Settings</a></aside>
-  <main><h1>Sales overview</h1><p class="sub">Last 30 days · updated 2 minutes ago</p>
-  <div class="tiles"><div class="tile"><small>Revenue</small><b>$48.2k</b></div><div class="tile"><small>Orders</small><b>1,204</b></div><div class="tile"><small>Churn</small><b>1.8%</b></div></div>
-  <div class="chart"><span style="height:36%"></span><span style="height:52%"></span><span style="height:44%"></span><span style="height:68%"></span><span style="height:58%"></span><span style="height:82%"></span><span style="height:72%"></span><span style="height:94%"></span></div>
-  </main></div></body></html>`;
-
-  const ONBOARDING_DEMO = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onboarding</title><style>
-  *{box-sizing:border-box}
-  body{margin:0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1b1a19;background:#faf7f4}
-  .phone{max-width:440px;min-height:100vh;margin:auto;display:flex;flex-direction:column;padding:26px;background:#fff}
-  .prog{display:flex;gap:6px}
-  .prog i{height:4px;flex:1;border-radius:3px;background:#f1ece7}
-  .prog i:first-child{background:#e8703a}
-  h1{margin:38px 0 0;font-size:30px;line-height:1.15;letter-spacing:-.035em}
-  p.sub{margin:10px 0 0;color:#8a857f;font-size:15px}
-  label{display:block;margin:26px 0 7px;font-size:13px;font-weight:600;color:#5d5852}
-  input{width:100%;height:48px;padding:0 14px;border:1px solid #efeae4;border-radius:13px;background:#faf8f6;font:inherit;font-size:15px;color:#1b1a19}
-  input::placeholder{color:#a29b94}
-  button{width:100%;height:52px;margin-top:auto;border:0;border-radius:15px;background:#1f1d1b;color:#fff;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
-  .skip{display:block;margin-top:16px;color:#a29b94;font-size:13px;text-align:center;text-decoration:none}
-  </style></head><body><main class="phone">
-  <div class="prog"><i></i><i></i><i></i></div>
-  <h1>Let's set up your workspace</h1>
-  <p class="sub">Two quick details and you're in.</p>
-  <label for="co">Company name</label><input id="co" placeholder="Vertex Solutions">
-  <label for="sz">Team size</label><input id="sz" placeholder="2–10 people">
-  <button type="button">Continue</button>
-  <a class="skip" href="#">Skip for now</a>
-  </main></body></html>`;
-
-  const WORKSPACE_DEMO = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Team workspace</title><style>
-  *{box-sizing:border-box}
-  body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1e2637;background:#f7f8fc}
-  .wrap{display:flex;min-height:100vh}
-  .rail{width:68px;flex:none;display:flex;flex-direction:column;align-items:center;gap:12px;padding:20px 0;background:#fff;border-right:1px solid #eceef4}
-  .rail i{width:36px;height:36px;border-radius:11px;background:#e3e8f5}
-  .rail i:nth-child(1){background:#2563eb}
-  .rail i:nth-child(2){background:#c7b6a6}
-  .rail i:nth-child(3){background:#a7c9b6}
-  .board{flex:1;display:flex;gap:16px;padding:26px;min-width:0}
-  .col{flex:1;min-width:0}
-  .col h2{display:flex;justify-content:space-between;align-items:center;margin:0 0 12px;font-size:13px;font-weight:600;color:#3b4356}
-  .col em{padding:1px 8px;border-radius:8px;background:#f0f2f7;color:#7d869c;font-size:11px;font-style:normal}
-  .card{padding:14px;margin-bottom:10px;border:1px solid #e9ecf3;border-radius:13px;background:#fff;box-shadow:0 1px 2px rgba(20,30,60,.04)}
-  .card b{display:block;font-size:13px;margin-bottom:8px}
-  .bar{height:7px;border-radius:4px;background:#eef1f7;margin-bottom:6px}
-  .bar.short{width:55%}
-  .card.hi{border-color:#c9d6fb;background:#f6f9ff}
-  .card.hi .bar{background:#dde6fb}
-  @media(max-width:720px){.rail{display:none}.board{flex-direction:column;padding:16px}}
-  </style></head><body><div class="wrap">
-  <aside class="rail"><i></i><i></i><i></i><i></i></aside>
-  <div class="board">
-    <div class="col"><h2>Backlog <em>3</em></h2><div class="card"><b>Review permissions</b><div class="bar"></div><div class="bar short"></div></div><div class="card"><b>Empty states</b><div class="bar"></div><div class="bar short"></div></div></div>
-    <div class="col"><h2>In review <em>2</em></h2><div class="card hi"><b>Share link flow</b><div class="bar"></div><div class="bar short"></div></div><div class="card"><b>Navigation shell</b><div class="bar"></div><div class="bar short"></div></div></div>
-    <div class="col"><h2>Shipped <em>4</em></h2><div class="card"><b>Design tokens</b><div class="bar"></div><div class="bar short"></div></div></div>
-  </div></div></body></html>`;
-
-  const DEMOS = {
-    "Contact and Company details": CONTACT_DEMO,
-    "Sales overview dashboard": DASHBOARD_DEMO,
-    "New customer onboarding": ONBOARDING_DEMO,
-    "Team workspace concept": WORKSPACE_DEMO
-  };
 
   /* ----------------------------------------------------------
      Toast
@@ -240,7 +322,6 @@
     const all = plates();
     const mine = all.filter((p) => p.dataset.owner === "mine").length;
     const shared = all.filter((p) => p.dataset.owner === "shared").length;
-    const ready = all.filter((p) => !p.querySelector(".pill.draft")).length;
     const links = all.filter((p) => p.querySelector(".pill.ok")).length;
 
     const set = (sel, value) => {
@@ -252,7 +333,7 @@
     set("[data-count-shared]", shared);
 
     $("#sec-sub").innerHTML =
-      ready + " ready to review<span class=\"d\" aria-hidden=\"true\">·</span>" + links + " shared links";
+      all.length + " ready to review<span class=\"d\" aria-hidden=\"true\">·</span>" + links + " public links";
   }
 
   /* ----------------------------------------------------------
@@ -275,7 +356,7 @@
     shared: {
       crumb: "Shared with me",
       heading: "Ideas worth a closer look.",
-      lead: "Prototypes other people sent you. Open one, leave it, come back — no account needed.",
+      lead: "Workspace prototypes other signed-in ShowSpace users have shared with you.",
       title: "Shared with me"
     },
     recent: {
@@ -345,17 +426,74 @@
   }
 
   /* ----------------------------------------------------------
-     Building a plate for an upload
+     Building a plate for an upload or stored prototype
      ---------------------------------------------------------- */
 
+  const VISIBILITY_LABELS = {
+    private: "Private",
+    workspace: "Workspace",
+    public_link: "Public link"
+  };
+
+  function visibilityLabel(visibility) {
+    return VISIBILITY_LABELS[visibility] || VISIBILITY_LABELS.private;
+  }
+
+  function visibilityDescription(visibility) {
+    if (visibility === "public_link") return "Anyone with the review link can open it.";
+    if (visibility === "workspace") return "Any signed-in ShowSpace user can open the review link.";
+    return "Private to your ShowSpace account. Only you can open this link.";
+  }
+
+  function pillFor(visibility, owner = "mine") {
+    if (visibility === "public_link") return { className: "pill ok", text: "Public link" };
+    if (visibility === "workspace") {
+      return { className: "pill shared", text: owner === "shared" ? "Shared with you" : "Workspace" };
+    }
+    return { className: "pill draft", text: "Private" };
+  }
+
+  function formatDate(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString();
+  }
+
+  function applyPill(plate, visibility, owner) {
+    const pill = plate.querySelector(".pill");
+    if (!pill) return;
+    const style = pillFor(visibility, owner);
+    pill.className = style.className;
+    pill.textContent = style.text;
+  }
+
   function addPlate(name, html, details = {}) {
+    const owner = details.owner === "shared" ? "shared" : "mine";
+    const visibility = details.visibility || "private";
     const article = document.createElement("article");
     article.className = "plate";
-    article.dataset.owner = "mine";
+    article.dataset.owner = owner;
     article.dataset.title = name;
     article.dataset.live = "true";
-    if (details.id) article.dataset.prototypeId = details.id;
+    if (details.id) {
+      article.dataset.prototypeId = details.id;
+      article.dataset.remote = "true";
+    }
     if (details.reviewUrl) article.dataset.link = details.reviewUrl;
+    if (details.visibility) article.dataset.visibility = details.visibility;
+
+    const sub = details.project
+      ? details.project + " · " + (owner === "shared" ? "Shared with you" : visibilityLabel(visibility))
+      : "Uploaded HTML · " + visibilityLabel(visibility);
+    const timeParts = [];
+    if (details.createdAt) timeParts.push("Published " + formatDate(details.createdAt));
+    else if (owner === "shared") timeParts.push("Shared with you");
+    else if (details.id) timeParts.push("Published");
+    else timeParts.push("Not shared yet");
+    if (details.expiresAt) timeParts.push("expires " + formatDate(details.expiresAt));
+    const pill = details.id || details.reviewUrl || details.visibility
+      ? pillFor(visibility, owner)
+      : { className: "pill draft", text: "Draft" };
 
     article.innerHTML = [
       '<div class="view">',
@@ -373,8 +511,8 @@
       '</div>',
       '<div class="meta">',
       '  <button class="title" type="button" data-open>' + escapeHtml(name) + '</button>',
-      '  <p class="sub">Uploaded HTML<span class="dot" aria-hidden="true"></span>Just now</p>',
-      '  <div class="foot"><span class="time">Not shared yet</span><span class="pill draft">Draft</span></div>',
+      '  <p class="sub">' + escapeHtml(sub) + '</p>',
+      '  <div class="foot"><span class="time">' + escapeHtml(timeParts.join(" · ")) + '</span><span class="' + pill.className + '">' + escapeHtml(pill.text) + '</span></div>',
       '</div>'
     ].join("");
 
@@ -393,7 +531,7 @@
     article.querySelector(".title").addEventListener("click", open);
     article.querySelectorAll("[data-open]").forEach((btn) => btn.addEventListener("click", open));
     article.querySelector("[data-copy]").addEventListener("click", () => {
-      if (details.reviewUrl) copyExistingLink(details.reviewUrl);
+      if (article.dataset.link) copyExistingLink(article.dataset.link);
       else copyLinkFor(name, html, article);
     });
 
@@ -424,8 +562,30 @@
     );
   }
 
-  function openPreview(name, html, plate, isPublished = false) {
-    current = { name, html, plate: plate || null, published: isPublished };
+  function updateAccessFacts(visibility) {
+    if (!factAccess) return;
+    if (visibility === "public_link") factAccess.textContent = "Anyone with the link can open it";
+    else if (visibility === "workspace") factAccess.textContent = "Signed-in ShowSpace users can open it";
+    else factAccess.textContent = "Only you can open this private link";
+  }
+
+  function shareOptionsStatus() {
+    const visibility = visibilitySelect.value || "private";
+    updateAccessFacts(visibility);
+    let expiry = "";
+    if (expiresInput.value) {
+      const time = new Date(expiresInput.value).getTime();
+      if (!Number.isFinite(time) || time <= Date.now()) {
+        expiry = " Choose an expiration time in the future.";
+      } else {
+        expiry = " Link expires " + new Date(time).toLocaleString() + ".";
+      }
+    }
+    statusEl.textContent = visibilityDescription(visibility) + expiry;
+  }
+
+  function openPreview(name, html, plate, isPublished = false, meta = {}) {
+    current = { name, html, plate: plate || null, published: isPublished, meta };
     modalTitle.textContent = name;
     preview.srcdoc = html;
     shareBtn.hidden = isPublished;
@@ -433,12 +593,27 @@
     $("#close").hidden = isPublished;
 
     const existing = plate && plate.dataset.link;
+    const visibility = meta.visibility || (plate && plate.dataset.visibility) || "private";
+    const expiresAt = meta.expiresAt || (plate && plate.dataset.expiresAt) || "";
+    const hasLink = Boolean(isPublished || existing || (plate && plate.dataset.prototypeId));
+    shareOpts.hidden = hasLink;
     linkInput.value = isPublished ? location.href : (existing || "");
-    statusEl.textContent = isPublished
-      ? "Anyone with this link can open the published prototype."
-      : (existing
-        ? "This prototype already has a share link — copy it to send."
-        : "Publish this prototype to create a review link.");
+    if (!hasLink) {
+      visibilitySelect.value = "private";
+      expiresInput.value = "";
+    }
+    updateAccessFacts(visibility);
+
+    if (isPublished) {
+      statusEl.textContent =
+        visibilityDescription(visibility) + (expiresAt ? " Link expires " + formatDate(expiresAt) + "." : "");
+    } else if (existing) {
+      statusEl.textContent =
+        "Published as " + visibilityLabel(visibility).toLowerCase() + ". Copy the review link to send it." +
+        (expiresAt ? " Expires " + formatDate(expiresAt) + "." : "");
+    } else {
+      statusEl.textContent = "Private by default. Choose who can open the link, then publish.";
+    }
 
     setDevice("desktop");
     lastFocus = document.activeElement;
@@ -464,15 +639,21 @@
   }
 
   async function publishPrototype(name, html, details = {}) {
+    if (config.authEnabled && !session) {
+      throw new Error("Sign in to ShowSpace before publishing a prototype.");
+    }
+    const body = {
+      title: name,
+      project: details.project || "Local project",
+      description: details.description || "",
+      html,
+      visibility: details.visibility || "private"
+    };
+    if (details.expiresAt) body.expiresAt = details.expiresAt;
     const response = await fetch("/api/prototypes", {
       method: "POST",
-      headers: apiHeaders(true),
-      body: JSON.stringify({
-        title: name,
-        project: details.project || "Local project",
-        description: details.description || "",
-        html
-      })
+      headers: await apiHeaders(true),
+      body: JSON.stringify(body)
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -485,33 +666,60 @@
     if (!current) return;
     if (current.plate && current.plate.dataset.link) {
       linkInput.value = current.plate.dataset.link;
-      statusEl.textContent = "This prototype is already published to ShowSpace. Copy the review link to send it.";
+      const visibility = current.meta?.visibility || current.plate.dataset.visibility || "private";
+      statusEl.textContent = "Published as " + visibilityLabel(visibility).toLowerCase() + ". Copy the review link to send it.";
       return;
     }
+    const visibility = visibilitySelect.value || "private";
+    const rawExpires = expiresInput.value;
+    let expiresAt = "";
+    if (rawExpires) {
+      const time = new Date(rawExpires).getTime();
+      if (!Number.isFinite(time) || time <= Date.now()) {
+        statusEl.textContent = "Choose an expiration time in the future.";
+        return;
+      }
+      expiresAt = new Date(time).toISOString();
+    }
     try {
-      const saved = await publishPrototype(current.name, current.html);
+      const saved = await publishPrototype(current.name, current.html, { visibility, expiresAt });
+      const savedVisibility = saved.visibility || visibility;
+      const savedExpiry = saved.expiresAt || expiresAt;
       linkInput.value = saved.reviewUrl;
       current.publishedId = saved.id;
-      if (current.plate) current.plate.dataset.prototypeId = saved.id;
-      markShared(current.plate, saved.reviewUrl);
-      statusEl.textContent = "Published to ShowSpace. Anyone with this link can open it.";
-      say("Prototype published. Copy the ShowSpace review link to send.");
+      current.meta = { visibility: savedVisibility, expiresAt: savedExpiry };
+      if (current.plate) {
+        current.plate.dataset.prototypeId = saved.id;
+        current.plate.dataset.remote = "true";
+      }
+      markShared(current.plate, saved.reviewUrl, savedVisibility, savedExpiry);
+      shareOpts.hidden = true;
+      updateAccessFacts(savedVisibility);
+      statusEl.textContent =
+        "Published to ShowSpace. " + visibilityDescription(savedVisibility) +
+        (savedExpiry ? " Link expires " + formatDate(savedExpiry) + "." : "");
+      say("Prototype published (" + visibilityLabel(savedVisibility).toLowerCase() + "). Copy the ShowSpace review link to send.");
     } catch (error) {
       statusEl.textContent = error.message || "Could not publish this prototype.";
       say(error.message || "Could not publish the prototype. Start ShowSpace with npm start.");
     }
   }
 
-  function markShared(plate, url) {
+  function markShared(plate, url, visibility = "private", expiresAt = "") {
     if (!plate) return;
     if (url) plate.dataset.link = url;
-    const pill = plate.querySelector(".pill");
-    if (pill) {
-      pill.className = "pill ok";
-      pill.textContent = "Shared";
-    }
+    plate.dataset.visibility = visibility;
+    if (expiresAt) plate.dataset.expiresAt = expiresAt;
+    applyPill(plate, visibility, plate.dataset.owner);
     const time = plate.querySelector(".time");
-    if (time) time.textContent = "Shared just now";
+    if (time) {
+      time.textContent = "Published now" + (expiresAt ? " · expires " + formatDate(expiresAt) : "");
+    }
+    const sub = plate.querySelector(".sub");
+    if (sub) {
+      const project = (sub.textContent || "").split(" · ")[0] || "Local project";
+      sub.textContent = project + " · " + visibilityLabel(visibility);
+    }
     updateCounts();
   }
 
@@ -533,10 +741,11 @@
       return;
     }
     try {
-      const saved = await publishPrototype(name, html);
+      const saved = await publishPrototype(name, html, { visibility: "private" });
       if (plate) {
         plate.dataset.prototypeId = saved.id;
-        markShared(plate, saved.reviewUrl);
+        plate.dataset.remote = "true";
+        markShared(plate, saved.reviewUrl, saved.visibility || "private", saved.expiresAt || "");
       }
       await copyExistingLink(saved.reviewUrl);
     } catch (error) {
@@ -546,57 +755,104 @@
 
   async function openStoredPrototype(id, plate) {
     try {
-      const response = await fetch("/api/prototypes/" + encodeURIComponent(id), { cache: "no-store" });
+      const response = await fetch("/api/prototypes/" + encodeURIComponent(id), {
+        cache: "no-store",
+        headers: await apiHeaders()
+      });
       const record = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(record.error || "Prototype not found.");
-      openPreview(record.title, record.html, plate);
+      if (plate) {
+        if (record.visibility) plate.dataset.visibility = record.visibility;
+        if (record.expiresAt) plate.dataset.expiresAt = record.expiresAt;
+        if (record.reviewUrl && !plate.dataset.link) plate.dataset.link = record.reviewUrl;
+      }
+      openPreview(record.title, record.html, plate, false, {
+        visibility: record.visibility,
+        expiresAt: record.expiresAt,
+        reviewUrl: record.reviewUrl
+      });
     } catch (error) {
       say(error.message || "Could not open this ShowSpace prototype.");
     }
   }
 
-  async function loadPublishedPrototypes() {
+  function placeholderPreview(title) {
+    return "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f7fc;color:#1c2841;font:600 22px/1.3 system-ui;padding:24px;text-align:center;box-sizing:border-box}small{display:block;margin-top:10px;color:#71809b;font-size:13px;font-weight:500}</style></head><body>" + escapeHtml(title) + "<small>Published in ShowSpace</small></body></html>";
+  }
+
+  async function loadGallery() {
+    if (config.authEnabled && !session) return;
     try {
-      const response = await fetch("/api/prototypes", { cache: "no-store", headers: apiHeaders() });
-      if (!response.ok) return;
-      const records = await response.json();
-      records.slice().reverse().forEach((record) => {
-        if (Array.from(grid.querySelectorAll(".plate")).some((plate) => plate.dataset.prototypeId === record.id)) return;
-        const title = record.title || "Codex prototype";
-        const previewHtml = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f7fc;color:#1c2841;font:600 22px/1.3 system-ui;padding:24px;text-align:center;box-sizing:border-box}small{display:block;margin-top:10px;color:#71809b;font-size:13px;font-weight:500}</style></head><body>" + escapeHtml(title) + "<small>Published in ShowSpace</small></body></html>";
-        const plate = addPlate(title, previewHtml, record);
-        const sub = plate.querySelector(".sub");
-        if (sub) sub.textContent = (record.project || "Codex project") + " · Published to ShowSpace";
-        const time = plate.querySelector(".time");
-        if (time) time.textContent = record.createdAt ? "Published " + new Date(record.createdAt).toLocaleDateString() : "Published to ShowSpace";
-        const pill = plate.querySelector(".pill");
-        if (pill) {
-          pill.className = "pill ok";
-          pill.textContent = "Published";
+      let mine = [];
+      let shared = [];
+      if (config.authEnabled) {
+        const response = await fetch("/api/gallery", { cache: "no-store", headers: await apiHeaders() });
+        if (response.status === 401) {
+          clearSession();
+          updateUserUI();
+          showAuthGate("Your ShowSpace session expired. Sign in again to open your gallery.");
+          return;
         }
-      });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "Could not load your ShowSpace gallery.");
+        mine = Array.isArray(payload.mine) ? payload.mine : [];
+        shared = Array.isArray(payload.shared) ? payload.shared : [];
+      } else {
+        const response = await fetch("/api/prototypes", { cache: "no-store", headers: await apiHeaders() });
+        if (!response.ok) return;
+        const records = await response.json();
+        mine = Array.isArray(records) ? records.slice().reverse() : [];
+      }
+
+      $$(".plate[data-remote='true']", grid).forEach((plate) => plate.remove());
+      const render = (records, owner) => {
+        records.slice().reverse().forEach((record) => {
+          if (!record || !record.id) return;
+          if (grid.querySelector('[data-prototype-id="' + record.id + '"]')) return;
+          const title = record.title || "Codex prototype";
+          addPlate(title, placeholderPreview(title), {
+            id: record.id,
+            owner,
+            project: record.project,
+            description: record.description,
+            visibility: record.visibility,
+            expiresAt: record.expiresAt,
+            createdAt: record.createdAt,
+            reviewUrl: record.reviewUrl
+          });
+        });
+      };
+      render(shared, "shared");
+      render(mine, "mine");
       updateCounts();
       applyFilter();
-    } catch {
-      // Static preview mode still works for the bundled examples.
+    } catch (error) {
+      say(error.message || "Could not load ShowSpace prototypes.");
     }
   }
 
-  async function loadPublishedRoute() {
-    const match = location.pathname.match(/^\/p\/([0-9a-f-]{36})\/?$/i);
-    if (!match) return false;
+  async function openPublishedRoute(id) {
     app.classList.add("viewer-only");
     try {
-      const response = await fetch("/api/prototypes/" + encodeURIComponent(match[1]), { cache: "no-store" });
+      const response = await fetch("/api/prototypes/" + encodeURIComponent(id), {
+        cache: "no-store",
+        headers: await apiHeaders()
+      });
       const record = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(record.error || "This prototype link is unavailable.");
-      document.title = record.title + " · ShowSpace";
-      openPreview(record.title || "Shared prototype", record.html, null, true);
+      document.title = (record.title || "Shared prototype") + " · ShowSpace";
+      openPreview(record.title || "Shared prototype", record.html, null, true, {
+        visibility: record.visibility,
+        expiresAt: record.expiresAt
+      });
       return true;
     } catch (error) {
       app.classList.remove("viewer-only");
-      say(error.message || "Could not open this prototype.");
-      return false;
+      overlay.classList.remove("on");
+      preview.srcdoc = "";
+      document.body.style.overflow = "";
+      app.inert = false;
+      throw error;
     }
   }
 
@@ -716,7 +972,7 @@
     $("#connect-status").textContent = token
       ? "Token saved for this tab. Copy the MCP config into Codex, then restart Codex."
       : "Token cleared from this tab. Local ShowSpace can still be used without a token.";
-    loadPublishedPrototypes();
+    if (session || !config.authEnabled) loadGallery();
   });
 
   $("#copy-codex-config").addEventListener("click", async () => {
@@ -773,18 +1029,6 @@
   $$("[data-device]").forEach((btn) =>
     btn.addEventListener("click", () => setDevice(btn.dataset.device))
   );
-
-  // Demo plates
-  $$(".plate", grid).forEach((plate) => {
-    const name = plate.dataset.title;
-    const html = DEMOS[name];
-    plate.querySelectorAll("[data-open]").forEach((btn) =>
-      btn.addEventListener("click", () => openPreview(name, html, plate))
-    );
-    plate.querySelectorAll("[data-copy]").forEach((btn) =>
-      btn.addEventListener("click", () => copyLinkFor(name, html, plate))
-    );
-  });
 
   // Sidebar navigation
   $$("[data-filter]").forEach((btn) => {
@@ -909,11 +1153,136 @@
     }
   }
 
+  visibilitySelect.addEventListener("change", shareOptionsStatus);
+  expiresInput.addEventListener("input", shareOptionsStatus);
+  expiresInput.addEventListener("change", shareOptionsStatus);
+
+  /* ----------------------------------------------------------
+     Supabase Auth (magic link + PKCE) and hosted workspace gate
+     ---------------------------------------------------------- */
+
+  function showAuthGate(message) {
+    app.classList.add("auth-locked");
+    authGate.classList.add("on");
+    if (message) {
+      authStatus.textContent = message;
+    } else if (!authStatus.textContent) {
+      authStatus.textContent = "Enter your email and we'll send a one-time sign-in link.";
+    }
+    if (authEmail && typeof authEmail.focus === "function") authEmail.focus();
+  }
+
+  function hideAuthGate() {
+    app.classList.remove("auth-locked");
+    authGate.classList.remove("on");
+  }
+
+  function updateUserUI() {
+    if (config.authEnabled) {
+      const email = session?.user?.email || "Signed in";
+      userEmail.textContent = email;
+      userMeta.textContent = "ShowSpace account";
+      signOutBtn.hidden = false;
+      userBox.setAttribute("aria-label", "Signed in as " + email);
+    } else {
+      userEmail.textContent = "Local workspace";
+      userMeta.textContent = "No sign-in required";
+      signOutBtn.hidden = true;
+      userBox.removeAttribute("aria-label");
+    }
+  }
+
+  authForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const email = authEmail.value.trim();
+    const submit = $("#auth-submit");
+    authStatus.textContent = "Sending sign-in link…";
+    submit.disabled = true;
+    try {
+      await sendMagicLink(email);
+      authStatus.textContent =
+        "Check " + email + " for your sign-in link. Open it in this browser to finish signing in.";
+    } catch (error) {
+      authStatus.textContent = error.message || "Could not send the sign-in link.";
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  signOutBtn.addEventListener("click", () => {
+    clearSession();
+    $$(".plate[data-remote='true']", grid).forEach((plate) => plate.remove());
+    updateCounts();
+    applyFilter();
+    updateUserUI();
+    showAuthGate("Signed out. Use a magic link to sign in again.");
+  });
+
+  /* ----------------------------------------------------------
+     Boot
+     ---------------------------------------------------------- */
+
+  async function loadConfig() {
+    try {
+      const response = await fetch("/api/config", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      config = {
+        supabaseUrl: typeof data.supabaseUrl === "string" ? data.supabaseUrl.replace(/\/+$/, "") : "",
+        supabaseAnonKey: typeof data.supabaseAnonKey === "string" ? data.supabaseAnonKey : "",
+        authEnabled: Boolean(data.authEnabled && data.supabaseUrl && data.supabaseAnonKey)
+      };
+    } catch {
+      config = { supabaseUrl: "", supabaseAnonKey: "", authEnabled: false };
+    }
+  }
+
+  async function boot() {
+    await loadConfig();
+    if (config.authEnabled) {
+      session = loadStoredSession();
+      try {
+        await completeAuthCallback();
+      } catch (error) {
+        authStatus.textContent = error.message || "Sign-in failed. Request a new link.";
+      }
+      session = await refreshSession();
+    }
+    updateUserUI();
+
+    const routeMatch = location.pathname.match(/^\/p\/([0-9a-f-]{36})\/?$/i);
+    if (routeMatch) {
+      try {
+        await openPublishedRoute(routeMatch[1]);
+        return;
+      } catch (error) {
+        if (config.authEnabled && !session) {
+          showAuthGate("Sign in to open this prototype. Private and workspace links require a ShowSpace account, or ask the owner for a public link.");
+          return;
+        }
+        say(error.message || "Could not open this prototype.");
+      }
+    }
+
+    if (location.hash.startsWith("#showspace=")) {
+      await loadShare();
+      return;
+    }
+
+    if (config.authEnabled && !session) {
+      showAuthGate();
+      return;
+    }
+
+    hideAuthGate();
+    updateUserUI();
+    await loadGallery();
+  }
+
   updateCounts();
   applyFilter();
-  loadPublishedPrototypes();
-  loadPublishedRoute().then((loaded) => {
-    if (!loaded) loadShare();
+  boot();
+  window.addEventListener("focus", () => {
+    if (!config.authEnabled || session) loadGallery();
   });
-  window.addEventListener("focus", loadPublishedPrototypes);
 })();
