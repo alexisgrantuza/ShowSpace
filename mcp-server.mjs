@@ -11,13 +11,14 @@ async function callApi(path, options) {
   let response;
   try {
     response = await fetch(API_URL + path, { ...options, headers });
-  } catch (error) {
+  } catch {
     throw new Error("Could not reach ShowSpace at " + API_URL + ".");
   }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(payload.error || "ShowSpace returned HTTP " + response.status + ".");
     error.status = response.status;
+    if (payload.code) error.code = payload.code;
     throw error;
   }
   return payload;
@@ -29,7 +30,22 @@ const backend = {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(input)
   }),
-  list: () => callApi("", { method: "GET" }),
+  update: (id, patch) => callApi("/" + encodeURIComponent(id), {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch)
+  }),
+  get: async (id, { includeHtml = false } = {}) => {
+    const record = await callApi("/" + encodeURIComponent(id), { method: "GET" });
+    if (!includeHtml) delete record.html;
+    return record;
+  },
+  list: ({ limit, cursor } = {}) => {
+    const params = new URLSearchParams();
+    params.set("limit", String(limit || 50));
+    if (cursor) params.set("cursor", cursor);
+    return callApi("?" + params.toString(), { method: "GET" });
+  },
   revoke: (id) => callApi("/" + encodeURIComponent(id), { method: "DELETE" })
 };
 

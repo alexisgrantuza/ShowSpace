@@ -1,6 +1,6 @@
 # ShowSpace MCP — Modern SaaS Plan
 
-> Living implementation plan. Last revised: 2026-12-23 (v0.3)
+> Living implementation plan. Last revised: 2026-12-23 (v0.4)
 
 ## Goal
 
@@ -56,17 +56,17 @@ ShowSpace web app (Supabase Auth login, gallery, viewer /p/:id, share links)
 
 Principles: one shared validation/store module for local + hosted + MCP; OAuth for connection, personal tokens only as an optional fallback; HTML is content, not code on the ShowSpace origin; every external input validated server-side.
 
-## Phase 0 — Security & baseline hygiene (3/5)
+## Phase 0 — Security & baseline hygiene (4/5)
 
 | ID | Status | Task | Acceptance criteria |
 | --- | --- | --- | --- |
 | P0-1 | `[!]` | Rotate the Supabase secret key that was written into `.env.example`; update Vercel env vars | Old key revoked in Supabase; new key only in Vercel/local env; hosted API still authenticates. **Blocker:** rotation cannot be verified from the repo — confirm the key was rotated in Supabase and Vercel's env updated. |
 | P0-2 | `[x]` | Restore `.env.example` placeholders; confirm no secret exists in any commit reachable from `origin`/`upstream` | `git grep sb_secret_ origin/main origin/codex/hosted-publishing` returns nothing; working tree clean — `.env.example` restored to placeholders; the only matches on `origin` are the `sb_secret_` prefix check in `lib/prototype-store.mjs` and docs. |
-| P0-3 | `[ ]` | Add a lightweight secret guard (pre-commit or CI grep for `sb_secret_`, `ss_live_` literals in tracked files) | Test commit with a fake secret is rejected |
+| P0-3 | `[x]` | Add a lightweight secret guard (pre-commit or CI grep for `sb_secret_`, `ss_live_` literals in tracked files) | `scripts/check-secrets.mjs` scans tracked + untracked non-ignored files for real-looking `sb_secret_…` / `ss_live_…` literals (placeholders allowed), runs in `npm test` `pretest` and GitHub Actions (`.github/workflows/ci.yml`), and is unit-tested with fake secrets. A commit/push carrying a real-looking key fails `npm test`/CI. |
 | P0-4 | `[x]` | Decide fate of local mode (see D-3) and make local API parity with hosted (`DELETE`, auth) or mark it dev-only | Calling `revoke_prototype` against `npm start` no longer 404s; local `server.mjs` now serves `/mcp` and `DELETE /api/prototypes/:id`; local mode documented as optional local/dev (D-3). |
 | P0-5 | `[x]` | Document exact Codex connection steps in README and record what is actually configured in `config.toml` | README and Connect panel updated for the remote URL and token config; Codex CLI 0.179 config accepted via `codex mcp get` in a throwaway `CODEX_HOME` (personal `config.toml` not modified yet). |
 
-## Phase 1 — Remote MCP endpoint + auth (4/11)
+## Phase 1 — Remote MCP endpoint + auth (5/11)
 
 | ID | Status | Task | Acceptance criteria |
 | --- | --- | --- | --- |
@@ -80,7 +80,7 @@ Principles: one shared validation/store module for local + hosted + MCP; OAuth f
 | R-4 | `[x]` | Tool calls resolve token → owner → storage via the shared store module (no duplicated fetch logic in MCP layer) | Hosted `/mcp` uses `lib/prototype-store.mjs` via `lib/mcp-http.mjs`; local `/mcp` and local REST share validation/save; stdio is a thin client over the shared REST API; tool definitions live in `lib/mcp-tools.mjs`. |
 | R-5 | `[x]` | Replace the Connect Codex panel: show the remote server URL + copy-paste Codex registration command; remove `cd C:\Users\Admin\...` and `npm start` from the hosted dialog; keep manual-token flow as an "Advanced" fallback | Panel contains no machine-specific path; generated config uses `[mcp_servers.showspace]` + `/mcp` + bearer header (or `bearer_token_env_var` on hosted without a token); a second user can connect from the copied text. |
 | R-6 | `[x]` | Decide whether stdio `mcp-server.mjs` stays as a thin client/shim for local use | Decision recorded in Decisions log (D-3): keep as optional local stdio + REST bridge; local `server.mjs` also serves `/mcp`. |
-| R-7 | `[~]` | Automated MCP smoke test (spawn or HTTP client): initialize, tools/list, publish, list, revoke, 401 case, >300 KB rejection | `npm test` runs 15 tests green locally (hosted handler, official MCP client legacy + auto, Vercel pre-parsed body, local stdio, local `/mcp`, auth/visibility/gallery/expiry). Pending: CI workflow (repo has no `.github/` yet). |
+| R-7 | `[x]` | Automated MCP smoke test (spawn or HTTP client): initialize, tools/list, publish, list, revoke, 401 case, >2 MB rejection | `npm test` runs 35 tests green locally (hosted handler, official MCP client legacy + auto, Vercel pre-parsed body, local stdio, local `/mcp`, auth/visibility/gallery/expiry, update/versions, pagination, quotas/rate limits, token lifecycle, cleanup, validation, secret guard); CI workflow `.github/workflows/ci.yml` runs the same `npm test` on Node 20. |
 
 ## Phase 2 — Accounts, visibility, sharing (5/7)
 
@@ -94,38 +94,38 @@ Principles: one shared validation/store module for local + hosted + MCP; OAuth f
 | A-6 | `[x]` | Public `/p/:id` honors visibility: serves `public_link` and `workspace` (for members) only; revoked/expired/private → friendly not-found, not leaked metadata | `getPublicPrototype` enforces owner-only private, signed-in workspace, public_link anyone, active+unexpired; `/p/:id` sends session bearer when signed in, shows sign-in gate for workspace links to signed-out visitors, and 404s/not-found without metadata leaks. |
 | A-7 | `[x]` | Let the MCP publish tool set visibility/share options; default must not expose prototypes publicly without consent | `publish_prototype` accepts `visibility` enum + optional `expiresAt`, defaults to `private`, warns to ask before wider sharing, and returns visibility-specific link text; review rail adds visibility/expiry controls defaulting to private. |
 
-## Phase 3 — Tool lifecycle & MCP quality (0/8)
+## Phase 3 — Tool lifecycle & MCP quality (8/8)
 
 | ID | Status | Task | Acceptance criteria |
 | --- | --- | --- | --- |
-| T-1 | `[ ]` | `update_prototype(id, html?, title?, …)` keeps the same review URL and records versions | Re-publishing from Codex updates the existing link; gallery shows one card, not duplicates |
-| T-2 | `[ ]` | Add `get_prototype(id)` (metadata + optionally HTML) | Codex can inspect a prototype before updating it |
-| T-3 | `[ ]` | Add tool annotations: `list`/`get` read-only, `revoke` destructive, publish/update non-destructive; add `outputSchema` for every tool's structured content | Live `tools/list` shows annotations + schemas; Codex renders structured results |
-| T-4 | `[ ]` | Clean error mapping: validation/size errors return the real reason with `isError: true`; only connection/auth failures mention token/URL config | Oversized HTML reports the 300 KB rule and suggested fix, not "check SHOWSPACE_API_TOKEN" |
-| T-5 | `[ ]` | Idempotency: accept a client key or dedupe identical title+html within a short window so retries don't create duplicates | Same payload retried twice yields one prototype |
-| T-6 | `[ ]` | Paginate `list_prototypes` (limit/cursor) and cap response size | >100 prototypes list correctly |
-| T-7 | `[ ]` | Tighten tool descriptions into an explicit workflow prompt (when to publish, name/description fields, tell the user the link, don't publish sensitive data) | Fresh Codex session publishes correctly without extra user coaching |
-| T-8 | `[ ]` | Optional: MCP resource/template for a prototype preview URL or screenshot widget so Codex output references the ShowSpace artifact | Out of critical path — schedule after T-1..T-7 if time allows |
+| T-1 | `[x]` | `update_prototype(id, html?, title?, …)` keeps the same review URL and records versions | `update_prototype` updates title/project/description/visibility/expiresAt/html by `id`, keeps the same `reviewUrl` and card, bumps `version` only when HTML changes (same HTML does not bump), and writes a `v<version>.html` object plus a `showspace_prototype_versions` row; also exposed as REST `PATCH /api/prototypes/:id`. |
+| T-2 | `[x]` | Add `get_prototype(id)` (metadata + optionally HTML) | `get_prototype` returns owner-scoped metadata by default and includes `html` only when `includeHtml: true`; non-owners get not-found; exposed as REST `GET /api/prototypes/:id`. |
+| T-3 | `[x]` | Add tool annotations: `list`/`get` read-only, `revoke` destructive, publish/update non-destructive; add `outputSchema` for every tool's structured content | Live `tools/list` shows `annotations` and `outputSchema` on all 5 tools; results include `structuredContent`; server version `0.4.0`. |
+| T-4 | `[x]` | Clean error mapping: validation/size errors return the real reason with `isError: true`; only connection/auth failures mention token/URL config | Oversized HTML reports the 2 MB rule and suggested fix with `isError: true`; validation/size/quota/rate-limit/not-found errors never mention `SHOWSPACE_API_TOKEN`; only transport/auth failures mention URL/token config. |
+| T-5 | `[x]` | Idempotency: accept a client key or dedupe identical title+html within a short window so retries don't create duplicates | Same `owner` + `title` + `content_sha256` + `visibility` within 5 minutes returns the existing active prototype; explicit `idempotencyKey` (unique active index per owner) returns the original record even with a changed payload, including concurrent-insert 409 handling. |
+| T-6 | `[x]` | Paginate `list_prototypes` (limit/cursor) and cap response size | `list_prototypes` accepts `limit` (1–100, default 50) and opaque base64url `cursor`, returns `nextCursor`; REST `/api/prototypes?limit=&cursor=` returns `{prototypes, nextCursor}` (plain array remains when no pagination params are sent). |
+| T-7 | `[x]` | Tighten tool descriptions into an explicit workflow prompt (when to publish, name/description fields, tell the user the link, don't publish sensitive data) | Tool descriptions spell out the publish → tell user link → update flow, when to use `get`/`update`/`revoke`, visibility defaults (private; ask before widening), and not to send secrets or sensitive data. |
+| T-8 | `[x]` | Optional: MCP resource/template for a prototype preview URL or screenshot widget so Codex output references the ShowSpace artifact | Added resource template `showspace://prototypes/{id}` plus `resources/read` returning the prototype page/HTML through the authenticated, owner-scoped server. |
 
-## Phase 4 — Assets, payloads, limits (0/5)
-
-| ID | Status | Task | Acceptance criteria |
-| --- | --- | --- | --- |
-| S-1 | `[ ]` | Move HTML out of the Postgres row into Supabase Storage (private bucket, served through API or signed URL); DB keeps metadata + storage key | DB rows shrink; viewer still renders identically; revocation deletes/blocks object access |
-| S-2 | `[ ]` | Raise or remove the 300 KB single-file limit, or add an asset upload path (extra images/fonts/files via signed upload or multipart in the MCP tool) | A realistic prototype with 2–3 screenshots publishes successfully |
-| S-3 | `[ ]` | Generate/serve thumbnails or screenshots for gallery cards instead of placeholder tiles | Gallery card shows real prototype preview |
-| S-4 | `[ ]` | Per-user quotas + API rate limits (publish rate, storage bytes) with 429 responses | Burst test gets 429, not unbounded rows |
-| S-5 | `[ ]` | Background cleanup for expired/revoked prototypes and orphaned assets | Expired prototype data is removed on schedule; `/p/:id` stays 404 |
-
-## Phase 5 — Polish & operations (0/5)
+## Phase 4 — Assets, payloads, limits (5/5)
 
 | ID | Status | Task | Acceptance criteria |
 | --- | --- | --- | --- |
-| O-1 | `[ ]` | Token management UI: list, label, revoke, last-used timestamp, optional expiry/scopes | Owner can revoke a Codex token from the app; next MCP call gets 401 |
-| O-2 | `[ ]` | Audit trail for publish/update/revoke (who, when, prototype id, via OAuth or token) | Rows visible in Supabase; usable for debugging |
-| O-3 | `[ ]` | Basic observability: structured error logs for API + MCP routes; health endpoint `/api/health` on hosted build | Failed MCP calls are diagnosable from logs without leaking tokens |
-| O-4 | `[ ]` | Consolidate duplicate validation (local `server.mjs`, `lib/prototype-store.mjs`, MCP zod schemas) into one shared module + unit tests | Single source of truth for title/project/description/html rules |
-| O-5 | `[ ]` | Rewrite README for the final model (remote MCP, auth, visibility, limits, local dev) and delete stale manual steps | New contributor can follow README end to end |
+| S-1 | `[x]` | Move HTML out of the Postgres row into Supabase Storage (private bucket, served through API or signed URL); DB keeps metadata + storage key | HTML is stored in private bucket `showspace-prototypes` at `<owner_id>/<prototype_id>/v<version>.html`; DB rows keep metadata, `storage_key`, `content_sha256`, `content_bytes`, `version` (inline `html` is null for new rows); viewer/API still renders identically; revoke/expiry hides access and cleanup deletes the objects; legacy inline rows remain readable via fallback; `scripts/migrate-html-to-storage.mjs` migrates them. |
+| S-2 | `[x]` | Raise or remove the 300 KB single-file limit, or add an asset upload path (extra images/fonts/files via signed upload or multipart in the MCP tool) | Single-file limit raised to 2 MB (`2,097,152` bytes) in `lib/validation.mjs`, local server, MCP tool schemas, upload UI, and Storage bucket config; exact 2 MB accepted, one byte over rejected with 2 MB message; no multi-file asset API (D-4). |
+| S-3 | `[x]` | Generate/serve thumbnails or screenshots for gallery cards instead of placeholder tiles | Gallery cards fetch real HTML lazily via `IntersectionObserver` near the viewport (`fetchPrototypeRecord`, `previewCache` keyed by `id:version`) and render in the sandboxed iframe; no placeholder demo tiles remain. |
+| S-4 | `[x]` | Per-user quotas + API rate limits (publish rate, storage bytes) with 429 responses | Enforced per user: 100 active prototypes, 100 MB storage, 20 writes/min; env-overridable via `SHOWSPACE_MAX_PROTOTYPES`, `SHOWSPACE_STORAGE_QUOTA_BYTES`, `SHOWSPACE_RATE_LIMIT_WRITES`; REST returns 429 with `code` (`quota_exceeded`/`storage_quota_exceeded`/`rate_limited`) and `retry-after` for rate limits; MCP returns `isError: true` with the reason. |
+| S-5 | `[x]` | Background cleanup for expired/revoked prototypes and orphaned assets | `GET`/`POST /api/cleanup` protected by `Authorization: Bearer <CRON_SECRET>` purges revoked/expired prototype rows with version rows and Storage objects, deletes orphaned Storage objects, and removes rate-limit usage events older than 24h; scheduled daily at 03:00 UTC in `vercel.json`; returns 503 when `CRON_SECRET` is unset. |
+
+## Phase 5 — Polish & operations (5/5)
+
+| ID | Status | Task | Acceptance criteria |
+| --- | --- | --- | --- |
+| O-1 | `[x]` | Token management UI: list, label, revoke, last-used timestamp, optional expiry/scopes | Connect Codex dialog lists owned tokens with label, created/last-used/expiry, active/revoked/expired state, and revoke-with-confirm; creates labeled tokens with optional expiry and shows the plaintext once; `/api/tokens` + `/api/tokens/:id` are session-only (MCP tokens get 403), store only SHA-256 hashes, record `last_used_at`, and revoked/expired tokens return 401. |
+| O-2 | `[x]` | Audit trail for publish/update/revoke (who, when, prototype id, via OAuth or token) | `showspace_audit_log` rows written for `publish`, `update`, `revoke`, `token.create`, `token.revoke` with owner, actor type (`session`/`token`), actor id, prototype id, metadata, and timestamp; table has RLS enabled with no anon/authenticated grants. |
+| O-3 | `[x]` | Basic observability: structured error logs for API + MCP routes; health endpoint `/api/health` on hosted build | `lib/observability.mjs` emits single-line JSON logs with level, scope, status/code/path/tool/tool message only (no headers, tokens, bodies, HTML); `/api/health` returns `{ ok, name, version, storageConfigured, authConfigured, time }` without secrets (also available locally). |
+| O-4 | `[x]` | Consolidate duplicate validation (local `server.mjs`, `lib/prototype-store.mjs`, MCP zod schemas) into one shared module + unit tests | `lib/validation.mjs` is the single source for limits, prototype create/patch validation, token validation, quota/rate env overrides, and cursors; `server.mjs`, `lib/prototype-store.mjs`, and MCP schemas import it; `tests/validation.test.mjs` covers the rules and secret guard. |
+| O-5 | `[x]` | Rewrite README for the final model (remote MCP, auth, visibility, limits, local dev) and delete stale manual steps | README rewritten end to end: hosted Connect Codex flow with token manager, 5-tool table, visibility, 2 MB/quotas/retries, optional local mode, Supabase migrations/cron/env, token CLI fallback, legacy migration script, operations/health/audit/logs, files, tests/CI. |
 
 ## Decisions & open questions
 
@@ -134,9 +134,11 @@ Principles: one shared validation/store module for local + hosted + MCP; OAuth f
 | D-1 | Auth first vs endpoint first | (a) `/mcp` with personal tokens first, OAuth second; (b) OAuth first | **(a)** — shipped remote `/mcp` with `ss_live_` bearer tokens first (R-1/R-3); OAuth split into R-2a..R-2e. Codex 0.179 accepts remote `url`, `http_headers`, and `codex mcp login` with DCR/CIMD. | 2026-12-23 |
 | D-2 | Sharing model | (a) single owner + public link + signed-in viewers; (b) workspaces/teams with roles | **(a)** — single owner + signed-in viewers; no workspace/membership table. `private` = owner only; `workspace` = any signed-in ShowSpace user; `public_link` = anyone with the link. | 2026-12-23 |
 | D-3 | Local `npm start` mode | (a) keep with parity; (b) dev-only, hosted is default; (c) drop | **(a)** — keep as optional local/dev mode: local server serves `/mcp` and `DELETE /api/prototypes/:id`; hosted is the documented default; stdio stays as an optional local bridge. | 2026-12-23 |
-| D-4 | Prototype payload approach | (a) Storage + larger single file; (b) Storage + asset API; (c) keep 300 KB inline | Pending | — |
+| D-4 | Prototype payload approach | (a) Storage + larger single file; (b) Storage + asset API; (c) keep 300 KB inline | **(a)** — HTML moves to the private Supabase Storage bucket `showspace-prototypes` (`<owner_id>/<prototype_id>/v<version>.html`), DB keeps metadata/hash/bytes/version, and the single-file limit is raised to 2 MB; no multi-file asset API for now. | 2026-12-23 |
 | D-5 | Default prototype visibility | (a) private to owner; (b) public link immediately | **(a)** — new prototypes default `private`; migration backfills existing rows to `public_link` so previously shared review links keep working. | 2026-12-23 |
 | D-6 | Browser auth mechanism for hosted UI | (a) Supabase Auth magic link PKCE directly from browser using public config; (b) server-side OAuth callback; (c) proxy all auth through Vercel | **(a)** — browser talks to Supabase Auth with URL + anon/publishable key from `/api/config`, exchanges PKCE code (`auth_code` + `code_verifier`), stores session and sends access token as Bearer; server verifies via `/auth/v1/user`. | 2026-12-23 |
+| D-7 | Quotas and rate limits | (a) fixed per-user limits with env overrides; (b) plan-based billing tiers; (c) no limits | **(a)** — 100 active prototypes/user, 100 MB active HTML/user, 20 writes/min per user. Overrides: `SHOWSPACE_MAX_PROTOTYPES`, `SHOWSPACE_STORAGE_QUOTA_BYTES`, `SHOWSPACE_RATE_LIMIT_WRITES`. HTTP 429 with `retry-after` for rate limits and `code` (`quota_exceeded`, `storage_quota_exceeded`, `rate_limited`); MCP returns `isError: true` with the reason. | 2026-12-23 |
+| D-8 | Cleanup and token operations | (a) Vercel Cron + `/api/cleanup` with `CRON_SECRET`, token manager via session-only `/api/tokens`, audit table; (b) manual SQL only; (c) external job runner | **(a)** — `/api/cleanup` (GET/POST) requires `Authorization: Bearer <CRON_SECRET>`, scheduled daily at 03:00 UTC in `vercel.json`; purges revoked/expired prototypes + versions + Storage objects, orphaned Storage objects, and usage events older than 24h; token create/list/revoke lives in the Connect dialog backed by session-only `/api/tokens` (MCP tokens → 403); `showspace_audit_log` records publish/update/revoke/token actions. | 2026-12-23 |
 
 ## Risks / notes
 
@@ -150,18 +152,19 @@ Principles: one shared validation/store module for local + hosted + MCP; OAuth f
 
 | Phase | Done | Total |
 | --- | --- | --- |
-| 0 — Security & hygiene | 3 | 5 |
-| 1 — Remote MCP + auth | 4 | 11 |
+| 0 — Security & hygiene | 4 | 5 |
+| 1 — Remote MCP + auth | 5 | 11 |
 | 2 — Accounts & sharing | 5 | 7 |
-| 3 — Tool lifecycle | 0 | 8 |
-| 4 — Assets & limits | 0 | 5 |
-| 5 — Polish & ops | 0 | 5 |
-| **Total** | **12** | **41** |
+| 3 — Tool lifecycle | 8 | 8 |
+| 4 — Assets & limits | 5 | 5 |
+| 5 — Polish & ops | 5 | 5 |
+| **Total** | **32** | **41** |
 
-Phase 0 notes: P0-1 blocked on confirming key rotation; P0-3 secret guard still open. Phase 1 notes: R-1 pending deploy smoke check of live `/mcp`; R-7 in progress pending CI workflow; R-2a..R-2e open. Phase 2 notes: A-1 pending live Supabase redirect URL allowlist/env; A-3 pending applying visibility/RLS migration to Supabase and verifying PostgREST policies; host env needs `SUPABASE_ANON_KEY`; tests use mock Supabase (15 green).
+Phase 0 notes: P0-1 blocked on confirming key rotation; P0-3 secret guard now done (pretest + CI). Phase 1 notes: R-1 pending deploy smoke check of live `/mcp`; R-2a..R-2e OAuth deferred. Phase 2 notes: A-1 pending live Supabase redirect URL allowlist/env; A-3 pending applying visibility/RLS migration to Supabase and verifying PostgREST policies; host env needs `SUPABASE_ANON_KEY`. Phases 3–5 implemented in the working tree with a mock Supabase suite (35 tests green). Pending live verification: apply `20261223150000_storage_versions_ops.sql` (tables + private `showspace-prototypes` bucket), set `CRON_SECRET` and optional quota/rate envs in Vercel, redeploy, and smoke-check Storage auth with the new `sb_secret_` key plus the scheduled cleanup and token manager against the live project.
 
 ## Revision log
 
+- **v0.4 — 2026-12-23** — Implemented Phases 3–5 in the working tree: `update_prototype`/`get_prototype` + versioned Storage objects, 5 tools with annotations/output schemas/resource template/server `0.4.0`, clean error mapping, visibility-scoped dedupe + `idempotencyKey`, cursor pagination, prompt-style tool descriptions; private Supabase Storage bucket + 2 MB single-file limit, lazy real gallery previews, quotas/rate limits with 429 + `retry-after`, `/api/cleanup` + Vercel cron; Connect dialog token manager, session-only `/api/tokens`, audit log, structured logs, `/api/health`, shared `lib/validation.mjs`, rewritten README, secret guard in pretest + CI, and 35 green mock-Supabase tests. Recorded D-4, D-7, D-8; marked P0-3, R-7, T-1..T-8, S-1..S-5, O-1..O-5 done (32/41). Live Supabase/Vercel setup and migration/Storage smoke checks remain pending.
 - **v0.3 — 2026-12-23** — Implemented Phase 2 in the working tree: visibility/expiry migration with backfill + RLS (`20261223120000_add_visibility_and_rls.sql`), `/api/config` and `/api/gallery`, session/token auth in `lib/prototype-store.mjs`, visibility-aware `/p/:id` and MCP publish options defaulting to private, browser magic-link PKCE auth + signed-out gate + real gallery, removal of static demo plates, visibility/expiry UI, mock Supabase session/filter support, and 15 green tests. Recorded D-2, D-5, D-6; marked A-2/A-4/A-5/A-6/A-7 done, A-1/A-3 in progress pending live Supabase configuration/RLS verification.
 - **v0.2 — 2026-12-23** — Implemented Phase 1 remote `/mcp` endpoint (`api/mcp.mjs`, `lib/mcp-tools.mjs`, `lib/mcp-http.mjs`, `lib/node-http-adapter.mjs`, `/mcp` rewrite in `vercel.json`), local `/mcp` + `DELETE` parity in `server.mjs`, rewritten Connect dialog/README; added `tests/` suite with mock Supabase (11 tests green, incl. official MCP client legacy + auto negotiation). Split R-2 into R-2a..R-2e; recorded D-1 and D-3; updated Phase 0/1 statuses. P0-1 still unverified (rotation), P0-3 still open; live `/mcp` smoke check pending deploy.
 - **v0.1 — 2026-12-23** — Initial plan created from the audit of `codex/hosted-publishing` @ `98eaef9`; baseline verified against local stdio MCP probe and the live Vercel deployment.

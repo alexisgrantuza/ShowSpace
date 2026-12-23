@@ -28,6 +28,15 @@
   const connectWrap = $("#connect-wrap");
   const codexConfig = $("#codex-config");
   const apiTokenInput = $("#api-token");
+  const tokenManager = $("#token-manager");
+  const tokenForm = $("#token-form");
+  const tokenLabelInput = $("#token-label");
+  const tokenExpiresInput = $("#token-expires");
+  const tokenCreateBtn = $("#token-create");
+  const tokenStatus = $("#token-status");
+  const tokenCreated = $("#token-created");
+  const newTokenInput = $("#new-token");
+  const tokenList = $("#token-list");
   const shareOpts = $("#share-opts");
   const visibilitySelect = $("#visibility");
   const expiresInput = $("#expires");
@@ -44,7 +53,7 @@
   const AUTH_SESSION_KEY = "showspaceSession";
   const PKCE_KEY = "showspacePkceVerifier";
 
-  const MAX_BYTES = 300 * 1024;
+  const MAX_BYTES = 2 * 1024 * 1024;
 
   let current = null;        // { name, html, plate }
   let filter = "all";
@@ -54,6 +63,7 @@
   let config = { supabaseUrl: "", supabaseAnonKey: "", authEnabled: false };
   let session = null;
   let refreshPromise = null;
+  const previewCache = new Map(); // `${id}:${version}` -> html
 
   // Kept only for generating the Codex MCP config snippet. The gallery and
   // publishing use the signed-in Supabase session instead.
@@ -62,6 +72,16 @@
       return sessionStorage.getItem(API_TOKEN_KEY) || "";
     } catch {
       return "";
+    }
+  }
+
+  function saveTabToken(token) {
+    try {
+      if (token) sessionStorage.setItem(API_TOKEN_KEY, token);
+      else sessionStorage.removeItem(API_TOKEN_KEY);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -99,6 +119,7 @@
       // Ignore storage failures when signing out.
     }
     session = null;
+    previewCache.clear();
   }
 
   async function refreshSession() {
@@ -426,6 +447,71 @@
   }
 
   /* ----------------------------------------------------------
+     Lazy gallery previews (fetched per signed-in viewer)
+     ---------------------------------------------------------- */
+
+  function previewKey(id, version) {
+    return id + ":" + (Number(version) || 1);
+  }
+
+  async function fetchPrototypeRecord(id) {
+    const response = await fetch("/api/prototypes/" + encodeURIComponent(id), {
+      cache: "no-store",
+      headers: await apiHeaders()
+    });
+    const record = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(record.error || "Prototype not found.");
+    if (typeof record.html === "string") {
+      previewCache.set(previewKey(record.id || id, record.version), record.html);
+    }
+    return record;
+  }
+
+  function requestPlatePreview(article, id, version) {
+    if (article.dataset.previewLoading === "true") return;
+    const iframe = article.querySelector("iframe");
+    if (!iframe) return;
+    article.dataset.previewLoading = "true";
+    fetchPrototypeRecord(id)
+      .then((record) => {
+        if (typeof record.html !== "string") return;
+        iframe.srcdoc = record.html;
+        article.dataset.previewLoaded = "true";
+        if (record.version) article.dataset.version = String(record.version);
+        previewCache.set(previewKey(id, version), record.html);
+      })
+      .catch(() => {
+        // Keep the placeholder tile; opening the prototype reports the error.
+      })
+      .finally(() => {
+        delete article.dataset.previewLoading;
+      });
+  }
+
+  function hydratePlatePreview(article, id, version) {
+    const iframe = article.querySelector("iframe");
+    if (!iframe) return;
+    const key = previewKey(id, version);
+    if (previewCache.has(key)) {
+      iframe.srcdoc = previewCache.get(key);
+      article.dataset.previewLoaded = "true";
+      return;
+    }
+    const load = () => requestPlatePreview(article, id, version);
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          load();
+        }
+      }, { rootMargin: "240px" });
+      observer.observe(article);
+    } else {
+      load();
+    }
+  }
+
+  /* ----------------------------------------------------------
      Building a plate for an upload or stored prototype
      ---------------------------------------------------------- */
 
@@ -481,6 +567,7 @@
     }
     if (details.reviewUrl) article.dataset.link = details.reviewUrl;
     if (details.visibility) article.dataset.visibility = details.visibility;
+    if (details.version) article.dataset.version = String(details.version);
 
     const sub = details.project
       ? details.project + " · " + (owner === "shared" ? "Shared with you" : visibilityLabel(visibility))
@@ -523,6 +610,7 @@
     iframe.title = name;
     iframe.srcdoc = html;
     watchThumb(view);
+    if (details.id) hydratePlatePreview(article, details.id, details.version);
 
     const open = () => {
       if (details.id) openStoredPrototype(details.id, article);
@@ -755,16 +843,17 @@
 
   async function openStoredPrototype(id, plate) {
     try {
-      const response = await fetch("/api/prototypes/" + encodeURIComponent(id), {
-        cache: "no-store",
-        headers: await apiHeaders()
-      });
-      const record = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(record.error || "Prototype not found.");
+      const record = await fetchPrototypeRecord(id);
       if (plate) {
         if (record.visibility) plate.dataset.visibility = record.visibility;
         if (record.expiresAt) plate.dataset.expiresAt = record.expiresAt;
         if (record.reviewUrl && !plate.dataset.link) plate.dataset.link = record.reviewUrl;
+        if (record.version) plate.dataset.version = String(record.version);
+        const iframe = plate.querySelector("iframe");
+        if (iframe && typeof record.html === "string" && iframe.srcdoc !== record.html) {
+          iframe.srcdoc = record.html;
+          plate.dataset.previewLoaded = "true";
+        }
       }
       openPreview(record.title, record.html, plate, false, {
         visibility: record.visibility,
@@ -818,6 +907,7 @@
             visibility: record.visibility,
             expiresAt: record.expiresAt,
             createdAt: record.createdAt,
+            version: record.version,
             reviewUrl: record.reviewUrl
           });
         });
@@ -834,12 +924,7 @@
   async function openPublishedRoute(id) {
     app.classList.add("viewer-only");
     try {
-      const response = await fetch("/api/prototypes/" + encodeURIComponent(id), {
-        cache: "no-store",
-        headers: await apiHeaders()
-      });
-      const record = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(record.error || "This prototype link is unavailable.");
+      const record = await fetchPrototypeRecord(id);
       document.title = (record.title || "Shared prototype") + " · ShowSpace";
       openPreview(record.title || "Shared prototype", record.html, null, true, {
         visibility: record.visibility,
@@ -894,7 +979,7 @@
       return;
     }
     if (file.size > MAX_BYTES) {
-      say("Keep the HTML file under 300 KB for a portable link.");
+      say("Keep the HTML file to 2 MB or smaller.");
       return;
     }
 
@@ -932,10 +1017,106 @@
 
   $("#share").addEventListener("click", createLink);
 
+  function formatTokenTime(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? ""
+      : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  }
+
+  function renderTokens(tokens) {
+    tokenList.textContent = "";
+    if (!tokens.length) {
+      const empty = document.createElement("p");
+      empty.className = "token-empty";
+      empty.textContent = "No API tokens yet. Create one to connect Codex.";
+      tokenList.append(empty);
+      return;
+    }
+    tokens.forEach((token) => {
+      const row = document.createElement("div");
+      row.className = "token-row" + (token.active ? "" : " inactive");
+      const info = document.createElement("div");
+      info.className = "token-info";
+      const label = document.createElement("b");
+      label.textContent = token.label || "Codex";
+      const meta = document.createElement("span");
+      const parts = [];
+      if (token.createdAt) parts.push("Created " + formatTokenTime(token.createdAt));
+      parts.push(token.lastUsedAt ? "Last used " + formatTokenTime(token.lastUsedAt) : "Never used");
+      if (token.expiresAt) parts.push("Expires " + formatTokenTime(token.expiresAt));
+      meta.textContent = parts.join(" · ");
+      info.append(label, meta);
+
+      const action = document.createElement("div");
+      action.className = "token-action";
+      const state = document.createElement("span");
+      const stateName = token.active ? "active" : token.revoked ? "revoked" : "expired";
+      state.className = "token-state " + stateName;
+      state.textContent = stateName === "active" ? "Active" : stateName === "revoked" ? "Revoked" : "Expired";
+      action.append(state);
+      if (token.active) {
+        const revokeBtn = document.createElement("button");
+        revokeBtn.type = "button";
+        revokeBtn.className = "btn btn-secondary token-revoke";
+        revokeBtn.textContent = "Revoke";
+        revokeBtn.addEventListener("click", () => revokeToken(token));
+        action.append(revokeBtn);
+      }
+      row.append(info, action);
+      tokenList.append(row);
+    });
+  }
+
+  async function loadTokens() {
+    if (!config.authEnabled || !session) {
+      tokenManager.hidden = true;
+      return;
+    }
+    tokenManager.hidden = false;
+    try {
+      const response = await fetch("/api/tokens", { cache: "no-store", headers: await apiHeaders() });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Could not load API tokens.");
+      renderTokens(Array.isArray(payload.tokens) ? payload.tokens : []);
+    } catch (error) {
+      tokenStatus.textContent = error.message || "Could not load API tokens.";
+    }
+  }
+
+  async function revokeToken(token) {
+    if (!window.confirm('Revoke "' + (token.label || "Codex") + '"? Codex connections using this token will stop working.')) {
+      return;
+    }
+    tokenStatus.textContent = "Revoking token…";
+    try {
+      const response = await fetch("/api/tokens/" + encodeURIComponent(token.id), {
+        method: "DELETE",
+        headers: await apiHeaders()
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Could not revoke the token.");
+      tokenStatus.textContent = "Token revoked. Copy the updated MCP config if Codex was using it.";
+      await loadTokens();
+    } catch (error) {
+      tokenStatus.textContent = error.message || "Could not revoke the token.";
+    }
+  }
+
   $("#connect-codex").addEventListener("click", () => {
     lastFocus = document.activeElement;
     apiTokenInput.value = getApiToken();
     updateCodexConfig();
+    tokenCreated.hidden = true;
+    newTokenInput.value = "";
+    tokenStatus.textContent = config.authEnabled
+      ? "Create a token for Codex, or paste an existing one below."
+      : "Local ShowSpace does not need a token.";
+    $("#api-token-hint").textContent = config.authEnabled
+      ? "Created a token above? It fills this config for the current tab. You can also paste an existing token here; never paste your Supabase secret key."
+      : "Local ShowSpace runs without a token. Leave this blank and copy the MCP config.";
+    void loadTokens();
     connectWrap.classList.add("on");
     document.body.style.overflow = "hidden";
     app.inert = true;
@@ -955,16 +1136,73 @@
     if (event.target === connectWrap) closeCodexSetup();
   });
 
+  tokenForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!config.authEnabled || !session) {
+      tokenStatus.textContent = "Sign in to ShowSpace to create an API token.";
+      return;
+    }
+    const label = tokenLabelInput.value.trim();
+    if (!label) {
+      tokenStatus.textContent = "Give the token a label, for example Codex laptop.";
+      tokenLabelInput.focus();
+      return;
+    }
+    const body = { label };
+    if (tokenExpiresInput.value) {
+      const time = new Date(tokenExpiresInput.value).getTime();
+      if (!Number.isFinite(time) || time <= Date.now()) {
+        tokenStatus.textContent = "Choose an expiration time in the future, or leave it empty.";
+        return;
+      }
+      body.expiresAt = new Date(time).toISOString();
+    }
+    tokenCreateBtn.disabled = true;
+    tokenStatus.textContent = "Creating token…";
+    try {
+      const response = await fetch("/api/tokens", {
+        method: "POST",
+        headers: await apiHeaders(true),
+        body: JSON.stringify(body)
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Could not create the token.");
+      newTokenInput.value = payload.token;
+      tokenCreated.hidden = false;
+      apiTokenInput.value = payload.token;
+      saveTabToken(payload.token);
+      updateCodexConfig(payload.token);
+      tokenLabelInput.value = "";
+      tokenExpiresInput.value = "";
+      tokenStatus.textContent =
+        "Token created and added to the MCP config for this tab. Copy it now; ShowSpace will not show it again.";
+      await loadTokens();
+    } catch (error) {
+      tokenStatus.textContent = error.message || "Could not create the token.";
+    } finally {
+      tokenCreateBtn.disabled = false;
+    }
+  });
+
+  $("#copy-new-token").addEventListener("click", async () => {
+    if (!newTokenInput.value) return;
+    try {
+      await navigator.clipboard.writeText(newTokenInput.value);
+      tokenStatus.textContent = "Token copied. Store it somewhere safe; it will not be shown again.";
+    } catch {
+      newTokenInput.focus();
+      newTokenInput.select();
+      tokenStatus.textContent = "Press Ctrl+C (or Copy on iPhone) to copy the selected token.";
+    }
+  });
+
   $("#save-api-token").addEventListener("click", () => {
     const token = apiTokenInput.value.trim();
     if (token && !/^ss_live_[A-Za-z0-9_-]{40,}$/.test(token)) {
       $("#connect-status").textContent = "That token format does not look right. Paste a ShowSpace token beginning with ss_live_.";
       return;
     }
-    try {
-      if (token) sessionStorage.setItem(API_TOKEN_KEY, token);
-      else sessionStorage.removeItem(API_TOKEN_KEY);
-    } catch {
+    if (!saveTabToken(token)) {
       $("#connect-status").textContent = "This browser could not store the token for the current tab.";
       return;
     }
@@ -1211,6 +1449,8 @@
 
   signOutBtn.addEventListener("click", () => {
     clearSession();
+    previewCache.clear();
+    tokenManager.hidden = true;
     $$(".plate[data-remote='true']", grid).forEach((plate) => plate.remove());
     updateCounts();
     applyFilter();

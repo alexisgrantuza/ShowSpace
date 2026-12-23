@@ -169,12 +169,35 @@
       <div class="connect-step">
         <span class="step-n">01</span>
         <div>
-          <b>Connect your API token</b>
-          <p>For the hosted ShowSpace site, create a ShowSpace token from your Supabase user, paste it here, then copy the MCP config. Local ShowSpace can skip the token.</p>
-          <label class="connect-label" for="api-token">ShowSpace API token</label>
+          <b>Create a ShowSpace token</b>
+          <p>Create an API token for Codex, then copy the MCP config. Each token is shown once and can be revoked here at any time. Local ShowSpace can skip the token.</p>
+          <div class="token-manager" id="token-manager" hidden>
+            <form class="token-form" id="token-form" novalidate>
+              <div class="token-field token-field-label">
+                <label class="connect-label" for="token-label">Token label</label>
+                <input id="token-label" type="text" maxlength="80" autocomplete="off" placeholder="Codex laptop">
+              </div>
+              <div class="token-field">
+                <label class="connect-label" for="token-expires">Expires (optional)</label>
+                <input id="token-expires" type="datetime-local">
+              </div>
+              <button class="btn btn-primary" id="token-create" type="submit">Create token</button>
+            </form>
+            <div class="token-created" id="token-created" hidden>
+              <label class="connect-label" for="new-token">New token — copy it now</label>
+              <div class="connect-token-row">
+                <input id="new-token" type="text" readonly spellcheck="false" autocomplete="off">
+                <button class="btn btn-secondary" id="copy-new-token" type="button">Copy token</button>
+              </div>
+              <p class="connect-hint">ShowSpace stores only a hash of this token. It will not be shown again.</p>
+            </div>
+            <div class="token-list" id="token-list" aria-live="polite"></div>
+            <p class="connect-hint token-status" id="token-status" role="status"></p>
+          </div>
+          <label class="connect-label" for="api-token">Or paste an existing token</label>
           <div class="connect-token-row">
             <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="ss_live_…" aria-describedby="api-token-hint">
-            <button class="btn btn-secondary" id="save-api-token" type="button">Save for this tab</button>
+            <button class="btn btn-secondary" id="save-api-token" type="button">Use for this tab</button>
           </div>
           <p class="connect-hint" id="api-token-hint">The token is kept in this browser tab and added to the MCP config. Do not paste your Supabase secret or service role key here.</p>
         </div>
@@ -280,7 +303,7 @@ bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
 
         <div class="rail-note">
           <b>Good to know</b>
-          One file up to 300 KB, with styles and scripts inside it. A local link works on this computer; other reviewers need a public HTTPS deployment.
+          One self-contained HTML file up to 2 MB, with styles and scripts inside it. A local link works on this computer; other reviewers need a public HTTPS deployment.
         </div>
       </aside>
     </div>

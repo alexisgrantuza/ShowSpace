@@ -1899,3 +1899,87 @@ h1 {
 }
 
 .share-opts + .linkbox { margin-top: 2px; }
+/* ============================================================
+   API token manager in the Connect Codex dialog
+   ============================================================ */
+
+.token-manager {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line, #e7eaf0);
+}
+
+.token-manager[hidden],
+.token-created[hidden] { display: none; }
+
+.token-form { display: grid; gap: 8px; }
+.token-field { min-width: 0; }
+.token-form .connect-label { margin: 0 0 6px; }
+
+.token-form input,
+.token-created input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #e0e4ed);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  color: var(--ink, #172033);
+  font: inherit;
+  font-size: 13px;
+}
+
+.token-created input { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.token-form input:focus-visible,
+.token-created input:focus-visible {
+  outline: 3px solid rgba(49, 97, 245, .22);
+  border-color: var(--blue, #3161f5);
+}
+.token-form .btn { margin-top: 0; height: 40px; justify-content: center; }
+
+.token-created {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid rgba(193, 125, 24, .24);
+  border-radius: 12px;
+  background: rgba(246, 189, 91, .12);
+}
+.token-created .connect-label { margin: 0; }
+.token-created .connect-token-row { flex-wrap: wrap; }
+
+.token-list { display: grid; gap: 8px; }
+.token-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #e7eaf0);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+.token-row.inactive { opacity: .7; }
+.token-info { display: grid; gap: 3px; min-width: 0; }
+.token-info b { font-size: 13px; overflow-wrap: anywhere; }
+.token-info span { color: var(--ink-2, #647089); font-size: 11.5px; line-height: 1.4; }
+.token-action { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.token-state {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line, #e7eaf0);
+  border-radius: 999px;
+  color: var(--ink-2, #647089);
+  font-size: 11px;
+  font-weight: 650;
+}
+.token-state.active { color: #0f7a4f; border-color: rgba(15, 122, 79, .25); background: rgba(15, 122, 79, .08); }
+.token-state.revoked,
+.token-state.expired { color: #8a5a12; border-color: rgba(193, 125, 24, .25); background: rgba(246, 189, 91, .12); }
+.token-revoke.btn { margin-top: 0; height: 30px; padding: 0 10px; font-size: 12px; }
+.token-empty { margin: 0; color: var(--ink-2, #647089); font-size: 12px; }
+.token-status { margin: 0 !important; min-height: 16px; }

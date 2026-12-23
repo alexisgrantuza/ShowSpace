@@ -9,6 +9,10 @@ import configEndpoint from "../api/config.mjs";
 import galleryEndpoint from "../api/gallery.mjs";
 import prototypesEndpoint from "../api/prototypes/index.mjs";
 import prototypeById from "../api/prototypes/[id].mjs";
+import tokensEndpoint from "../api/tokens/index.mjs";
+import tokenById from "../api/tokens/[id].mjs";
+import healthEndpoint from "../api/health.mjs";
+import cleanupEndpoint from "../api/cleanup.mjs";
 
 const OWNER_ONE = "11111111-1111-4111-8111-111111111111";
 const OWNER_TWO = "22222222-2222-4222-8222-222222222222";
@@ -18,6 +22,13 @@ const TOKEN_TWO = "ss_live_" + "b".repeat(43);
 const SESSION_ONE = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.session-one";
 const SESSION_TWO = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIyIn0.session-two";
 const PUBLIC_URL = "https://showspace.test";
+const FIVE_TOOLS = [
+  "get_prototype",
+  "list_prototypes",
+  "publish_prototype",
+  "revoke_prototype",
+  "update_prototype"
+];
 
 const SMALL_HTML = "<!doctype html><html><head><title>Probe</title></head><body><h1>Hello</h1></body></html>";
 
@@ -102,6 +113,8 @@ before(async () => {
   process.env.SUPABASE_SECRET_KEY = "sb_secret_test";
   process.env.SUPABASE_ANON_KEY = "sb_publishable_test";
   process.env.SHOWSPACE_PUBLIC_URL = PUBLIC_URL;
+  process.env.SHOWSPACE_RATE_LIMIT_WRITES = "1000";
+  process.env.CRON_SECRET = "local-cron-secret";
 
   apiServer = http.createServer(async (request, response) => {
     const url = new URL(request.url, "http://127.0.0.1");
@@ -110,18 +123,39 @@ before(async () => {
         await mcpEndpoint(request, response);
         return;
       }
-      if (request.method === "POST" && url.pathname.startsWith("/api/")) {
-        const chunks = [];
-        for await (const chunk of request) chunks.push(chunk);
-        const text = Buffer.concat(chunks).toString("utf8");
-        request.body = text ? JSON.parse(text) : undefined;
+      if (url.pathname.startsWith("/api/")) {
+        request.query = Object.fromEntries(url.searchParams.entries());
+        if (request.method === "POST" || request.method === "PATCH") {
+          const chunks = [];
+          for await (const chunk of request) chunks.push(chunk);
+          const text = Buffer.concat(chunks).toString("utf8");
+          request.body = text ? JSON.parse(text) : undefined;
+        }
       }
       if (url.pathname === "/api/config") {
         await configEndpoint(request, response);
         return;
       }
+      if (url.pathname === "/api/health") {
+        await healthEndpoint(request, response);
+        return;
+      }
+      if (url.pathname === "/api/cleanup") {
+        await cleanupEndpoint(request, response);
+        return;
+      }
       if (url.pathname === "/api/gallery") {
         await galleryEndpoint(request, response);
+        return;
+      }
+      if (url.pathname === "/api/tokens") {
+        await tokensEndpoint(request, response);
+        return;
+      }
+      const tokenMatch = url.pathname.match(/^\/api\/tokens\/([^/]+)$/);
+      if (tokenMatch) {
+        request.query.id = decodeURIComponent(tokenMatch[1]);
+        await tokenById(request, response);
         return;
       }
       if (url.pathname === "/api/prototypes") {
@@ -130,7 +164,7 @@ before(async () => {
       }
       const match = url.pathname.match(/^\/api\/prototypes\/([^/]+)$/);
       if (match) {
-        request.query = { id: decodeURIComponent(match[1]) };
+        request.query.id = decodeURIComponent(match[1]);
         await prototypeById(request, response);
         return;
       }
@@ -186,7 +220,7 @@ test("serves MCP initialize and tools/list over Streamable HTTP", async () => {
   });
   assert.equal(init.response.status, 200);
   assert.equal(init.json.result.serverInfo.name, "showspace");
-  assert.equal(init.json.result.serverInfo.version, "0.3.0");
+  assert.equal(init.json.result.serverInfo.version, "0.4.0");
 
   const initialized = await postMcp(apiBase, { jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(initialized.response.status, 202);
@@ -195,10 +229,14 @@ test("serves MCP initialize and tools/list over Streamable HTTP", async () => {
   assert.equal(list.response.status, 200);
   assert.deepEqual(
     list.json.result.tools.map((tool) => tool.name).sort(),
-    ["list_prototypes", "publish_prototype", "revoke_prototype"]
+    FIVE_TOOLS
   );
   const publish = list.json.result.tools.find((tool) => tool.name === "publish_prototype");
   assert.ok(publish.inputSchema.properties.html, "publish_prototype should advertise its html input");
+  const getTool = list.json.result.tools.find((tool) => tool.name === "get_prototype");
+  assert.equal(getTool.annotations.readOnlyHint, true);
+  const revokeTool = list.json.result.tools.find((tool) => tool.name === "revoke_prototype");
+  assert.equal(revokeTool.annotations.destructiveHint, true);
 });
 
 test("publishes a public link, lists, serves publicly, and revokes through MCP", async () => {
@@ -267,10 +305,10 @@ test("scopes every tool to the token owner", async () => {
 test("surfaces validation errors from the API without the config hint", async () => {
   const oversize = await callTool(apiBase, "publish_prototype", {
     title: "Too big",
-    html: "<!doctype html><html><body>" + "x".repeat(300 * 1024) + "</body></html>"
+    html: "<!doctype html><html><body>" + "x".repeat(2 * 1024 * 1024) + "</body></html>"
   });
   assert.equal(oversize.isError, true);
-  assert.match(oversize.content[0].text, /300 KB or smaller/);
+  assert.match(oversize.content[0].text, /2 MB or smaller/);
   assert.doesNotMatch(oversize.content[0].text, /SHOWSPACE_API_TOKEN/);
 
   const incomplete = await callTool(apiBase, "publish_prototype", { title: "Fragment", html: "<div>just a fragment</div>" });
@@ -318,7 +356,7 @@ for (const mode of ["legacy", "auto"]) {
       const tools = await client.listTools();
       assert.deepEqual(
         tools.tools.map((tool) => tool.name).sort(),
-        ["list_prototypes", "publish_prototype", "revoke_prototype"]
+        FIVE_TOOLS
       );
 
       const published = await client.callTool({
@@ -527,4 +565,92 @@ test("config exposes public auth settings and REST endpoints accept Supabase ses
   });
   assert.equal(deleted.status, 200);
   assert.deepEqual(await deleted.json(), { id: record.id, revoked: true });
+});
+test("updates a prototype in place, versions the HTML, and reads it through MCP", async () => {
+  const published = await callTool(apiBase, "publish_prototype", { title: "Update probe", html: SMALL_HTML });
+  assert.equal(published.isError, undefined);
+  const record = published.structuredContent;
+  assert.equal(record.version, 1);
+
+  const metadataOnly = await callTool(apiBase, "get_prototype", { id: record.id });
+  assert.equal(metadataOnly.isError, undefined);
+  assert.equal(metadataOnly.structuredContent.html, undefined);
+  assert.equal(metadataOnly.structuredContent.version, 1);
+
+  const withHtml = await callTool(apiBase, "get_prototype", { id: record.id, includeHtml: true });
+  assert.equal(withHtml.structuredContent.html, SMALL_HTML);
+
+  const updatedHtml = "<!doctype html><html><head><title>Probe v2</title></head><body><h1>Updated</h1></body></html>";
+  const updated = await callTool(apiBase, "update_prototype", {
+    id: record.id,
+    title: "Update probe v2",
+    html: updatedHtml,
+    visibility: "public_link"
+  });
+  assert.equal(updated.isError, undefined);
+  assert.equal(updated.structuredContent.title, "Update probe v2");
+  assert.equal(updated.structuredContent.version, 2);
+  assert.equal(updated.structuredContent.visibility, "public_link");
+  assert.equal(updated.structuredContent.reviewUrl, record.reviewUrl);
+
+  const publicResponse = await fetch(`${apiBase}/api/prototypes/${record.id}`);
+  assert.equal(publicResponse.status, 200);
+  const publicRecord = await publicResponse.json();
+  assert.equal(publicRecord.html, updatedHtml);
+  assert.equal(publicRecord.title, "Update probe v2");
+
+  const metadataUpdate = await callTool(apiBase, "update_prototype", {
+    id: record.id,
+    description: "Metadata only change"
+  });
+  assert.equal(metadataUpdate.isError, undefined);
+  assert.equal(metadataUpdate.structuredContent.version, 2);
+  assert.equal(metadataUpdate.structuredContent.description, "Metadata only change");
+
+  const versions = supabase.state.versions.filter((row) => row.prototype_id === record.id);
+  assert.deepEqual(versions.map((row) => row.version).sort(), [1, 2]);
+  assert.ok(supabase.state.storage.has(`${OWNER_ONE}/${record.id}/v2.html`));
+
+  const resource = await rpc(apiBase, "resources/read", { uri: `showspace://prototypes/${record.id}` });
+  assert.equal(resource.response.status, 200);
+  assert.match(resource.json.result.contents[0].text, /Update probe v2/);
+
+  const otherGet = await callTool(apiBase, "get_prototype", { id: record.id }, { token: TOKEN_TWO });
+  assert.equal(otherGet.isError, true);
+  assert.match(otherGet.content[0].text, /Prototype not found/);
+
+  await callTool(apiBase, "revoke_prototype", { id: record.id });
+});
+
+test("health reports version and storage configuration; cleanup requires CRON_SECRET", async () => {
+  const health = await fetch(`${apiBase}/api/health`);
+  assert.equal(health.status, 200);
+  const payload = await health.json();
+  assert.equal(payload.ok, true);
+  assert.equal(payload.name, "showspace");
+  assert.equal(payload.version, "0.4.0");
+  assert.equal(payload.storageConfigured, true);
+  assert.equal(payload.authConfigured, true);
+
+  const unauthorized = await fetch(`${apiBase}/api/cleanup`);
+  assert.equal(unauthorized.status, 401);
+  const wrong = await fetch(`${apiBase}/api/cleanup`, { headers: { authorization: "Bearer wrong-secret" } });
+  assert.equal(wrong.status, 401);
+
+  const cleanup = await fetch(`${apiBase}/api/cleanup`, {
+    headers: { authorization: "Bearer local-cron-secret" }
+  });
+  assert.equal(cleanup.status, 200);
+  const result = await cleanup.json();
+  assert.equal(result.ok, true);
+  assert.ok(result.purgedPrototypes >= 1, "revoked and expired prototypes should be purged");
+  assert.equal(supabase.state.prototypes.some((row) => row.revoked_at), false);
+  const strayObjects = [...supabase.state.storage.keys()].filter((key) => {
+    const [, id] = key.split("/");
+    return !supabase.state.prototypes.some((row) => row.id === id);
+  });
+  assert.deepEqual(strayObjects, []);
+
+  const healthWithMethod = await fetch(`${apiBase}/api/health`, { method: "POST" });
+  assert.equal(healthWithMethod.status, 405);
 });

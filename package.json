@@ -7,8 +7,10 @@
   "scripts": {
     "start": "node server.mjs",
     "mcp": "node mcp-server.mjs",
+    "pretest": "node scripts/check-secrets.mjs",
     "test": "node --test tests/",
-    "create-token": "node scripts/create-api-token.mjs"
+    "create-token": "node scripts/create-api-token.mjs",
+    "migrate-storage": "node scripts/migrate-html-to-storage.mjs"
   },
   "engines": {
     "node": ">=20"

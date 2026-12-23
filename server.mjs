@@ -1,20 +1,21 @@
 import http from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createShowSpaceMcpHandler } from "./lib/mcp-http.mjs";
-import {
-  sendWebResponse,
-  toWebRequest
-} from "./lib/node-http-adapter.mjs";
+import { sendWebResponse, toWebRequest } from "./lib/node-http-adapter.mjs";
+import { ApiError } from "./lib/errors.mjs";
+import { sendJson } from "./lib/api-response.mjs";
+import { sendApiError } from "./lib/observability.mjs";
+import { LIMITS, validatePrototypeInput, validatePrototypePatchInput } from "./lib/validation.mjs";
+import { SERVER_INFO } from "./lib/mcp-tools.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.SHOWSPACE_DATA_DIR || path.join(ROOT, "data", "prototypes");
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4173);
-const MAX_HTML_BYTES = 300 * 1024;
-const MAX_BODY_BYTES = MAX_HTML_BYTES + 16 * 1024;
+const MAX_BODY_BYTES = LIMITS.MAX_HTML_BYTES + 64 * 1024;
 const PUBLIC_BASE = (process.env.SHOWSPACE_PUBLIC_URL || "http://localhost:" + PORT).replace(/\/+$/, "");
 
 const MIME_TYPES = {
@@ -31,15 +32,6 @@ const MIME_TYPES = {
 
 await mkdir(DATA_DIR, { recursive: true });
 
-function sendJson(response, status, payload) {
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff"
-  });
-  response.end(JSON.stringify(payload));
-}
-
 function sendText(response, status, text, type = "text/plain; charset=utf-8") {
   response.writeHead(status, {
     "content-type": type,
@@ -49,20 +41,28 @@ function sendText(response, status, text, type = "text/plain; charset=utf-8") {
   response.end(text);
 }
 
+function hashHtml(html) {
+  return createHash("sha256").update(html, "utf8").digest("hex");
+}
+
 function metadata(record) {
+  const createdAt = record.createdAt || null;
   return {
     id: record.id,
     title: record.title,
     project: record.project,
-    description: record.description,
+    description: record.description || "",
     visibility: record.visibility || "private",
     expiresAt: record.expiresAt || null,
-    createdAt: record.createdAt,
+    createdAt,
+    updatedAt: record.updatedAt || createdAt,
+    version: Number(record.version) || 1,
     reviewUrl: PUBLIC_BASE + "/p/" + record.id
   };
 }
 
 function isActive(record) {
+  if (!record || record.revokedAt) return false;
   return !record.expiresAt || Date.parse(record.expiresAt) > Date.now();
 }
 
@@ -76,13 +76,21 @@ async function readBody(request) {
   for await (const chunk of request) {
     size += chunk.length;
     if (size > MAX_BODY_BYTES) {
-      const error = new Error("Request is too large.");
-      error.status = 413;
-      throw error;
+      throw new ApiError(413, "Request body is too large. Prototype HTML must be 2 MB or smaller.");
     }
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJson(request) {
+  const text = await readBody(request);
+  if (!text) throw new ApiError(400, "Request body must be valid JSON.");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ApiError(400, "Request body must be valid JSON.");
+  }
 }
 
 async function getRecord(id) {
@@ -93,6 +101,13 @@ async function getRecord(id) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
+}
+
+async function writeRecord(record) {
+  const destination = path.join(DATA_DIR, record.id + ".json");
+  const temporary = path.join(DATA_DIR, record.id + "." + randomUUID() + ".tmp");
+  await writeFile(temporary, JSON.stringify(record), { flag: "wx" });
+  await rename(temporary, destination);
 }
 
 async function listRecords() {
@@ -106,90 +121,136 @@ async function listRecords() {
       }
     })
   );
-  return records.filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return records
+    .filter(Boolean)
+    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")) || String(b.id).localeCompare(String(a.id)));
 }
 
-function validatePrototype(payload) {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    return { status: 400, error: "Request body must be a JSON object." };
-  }
-
-  const title = typeof payload.title === "string" ? payload.title.trim() : "";
-  const project = typeof payload.project === "string" ? payload.project.trim() : "Codex project";
-  const description = typeof payload.description === "string" ? payload.description.trim() : "";
-  const html = typeof payload.html === "string" ? payload.html : "";
-
-  if (!title || title.length > 120) {
-    return { status: 400, error: "Title is required and must be 120 characters or fewer." };
-  }
-  if (project.length > 120 || description.length > 500) {
-    return { status: 400, error: "Project and description are too long." };
-  }
-  if (!html || Buffer.byteLength(html, "utf8") > MAX_HTML_BYTES) {
-    return { status: 413, error: "Prototype HTML is required and must be 300 KB or smaller." };
-  }
-  if (!/<html[\s>]/i.test(html) && !/<!doctype html/i.test(html)) {
-    return { status: 400, error: "Prototype must contain a complete HTML document." };
-  }
-  const visibility = payload.visibility === undefined || payload.visibility === null || payload.visibility === ""
-    ? "private"
-    : payload.visibility;
-  if (!["private", "workspace", "public_link"].includes(visibility)) {
-    return { status: 400, error: "Visibility must be private, workspace, or public_link." };
-  }
-  const rawExpires = payload.expiresAt ?? payload.expires_at;
-  let expiresAt = null;
-  if (rawExpires !== undefined && rawExpires !== null && rawExpires !== "") {
-    const time = typeof rawExpires === "string" ? Date.parse(rawExpires) : NaN;
-    if (!Number.isFinite(time)) return { status: 400, error: "Expiration must be an ISO-8601 timestamp." };
-    if (time <= Date.now()) return { status: 400, error: "Expiration must be in the future." };
-    expiresAt = new Date(time).toISOString();
-  }
-  return { value: { title, project: project || "Codex project", description, html, visibility, expiresAt } };
+function encodeCursor(offset) {
+  return Buffer.from(JSON.stringify({ offset }), "utf8").toString("base64url");
 }
 
-async function savePrototype(input) {
+function decodeCursor(cursor) {
+  if (typeof cursor !== "string" || !cursor) throw new ApiError(400, "Invalid cursor.");
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    const offset = Number(parsed?.offset);
+    if (!Number.isInteger(offset) || offset < 0) throw new Error("bad offset");
+    return offset;
+  } catch {
+    throw new ApiError(400, "Invalid cursor.");
+  }
+}
+
+function pageRecords(records, { limit, cursor } = {}) {
+  let size = LIMITS.LIST_LIMIT_DEFAULT;
+  if (limit !== undefined && limit !== null && limit !== "") {
+    const value = Number(limit);
+    if (!Number.isInteger(value) || value < 1 || value > LIMITS.LIST_LIMIT_MAX) {
+      throw new ApiError(400, `Limit must be an integer between 1 and ${LIMITS.LIST_LIMIT_MAX}.`);
+    }
+    size = value;
+  }
+  const offset = cursor ? decodeCursor(cursor) : 0;
+  const active = records.filter(isActive);
+  const page = active.slice(offset, offset + size).map(metadata);
+  const nextCursor = offset + page.length < active.length ? encodeCursor(offset + size) : null;
+  return { prototypes: page, nextCursor };
+}
+
+async function findDuplicate(values, sha) {
+  const records = await listRecords();
+  if (values.idempotencyKey) {
+    const byKey = records.find((record) => record.idempotencyKey === values.idempotencyKey && isActive(record));
+    if (byKey) return byKey;
+  }
+  const since = Date.now() - LIMITS.DEDUPE_WINDOW_MS;
+  return records.find((record) =>
+    isActive(record)
+    && record.title === values.title
+    && (record.visibility || "private") === values.visibility
+    && (record.contentSha256 || hashHtml(record.html || "")) === sha
+    && Date.parse(record.createdAt || 0) >= since
+  ) || null;
+}
+
+async function createLocalPrototype(payload) {
+  const values = validatePrototypeInput(payload);
+  const sha = hashHtml(values.html);
+  const duplicate = await findDuplicate(values, sha);
+  if (duplicate) return metadata(duplicate);
+  const now = new Date().toISOString();
   const record = {
     id: randomUUID(),
-    title: input.title,
-    project: input.project || "Codex project",
-    description: input.description,
-    html: input.html,
-    visibility: input.visibility || "private",
-    expiresAt: input.expiresAt || null,
-    createdAt: new Date().toISOString()
+    title: values.title,
+    project: values.project,
+    description: values.description,
+    html: values.html,
+    visibility: values.visibility,
+    expiresAt: values.expiresAt,
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+    contentSha256: sha,
+    idempotencyKey: values.idempotencyKey
   };
-  const temporary = path.join(DATA_DIR, record.id + ".tmp");
-  const destination = path.join(DATA_DIR, record.id + ".json");
-  await writeFile(temporary, JSON.stringify(record), { flag: "wx" });
-  await rename(temporary, destination);
+  await writeRecord(record);
   return metadata(record);
 }
 
-function localError(status, message) {
-  const error = new Error(message);
-  error.status = status;
-  return error;
+async function updateLocalPrototype(id, payload) {
+  if (!validId(id)) throw new ApiError(404, "Prototype not found.");
+  const patch = validatePrototypePatchInput(payload);
+  const record = await getRecord(id);
+  if (!record || !isActive(record)) throw new ApiError(404, "Prototype not found.");
+
+  let htmlChanged = false;
+  if (patch.html !== undefined) {
+    const sha = hashHtml(patch.html);
+    const currentSha = record.contentSha256 || (typeof record.html === "string" ? hashHtml(record.html) : null);
+    if (sha !== currentSha) {
+      htmlChanged = true;
+      record.html = patch.html;
+      record.contentSha256 = sha;
+      record.version = (Number(record.version) || 1) + 1;
+    }
+  }
+  if (patch.title !== undefined) record.title = patch.title;
+  if (patch.project !== undefined) record.project = patch.project;
+  if (patch.description !== undefined) record.description = patch.description;
+  if (patch.visibility !== undefined) record.visibility = patch.visibility;
+  if (patch.expiresAt !== undefined) record.expiresAt = patch.expiresAt;
+  if (htmlChanged || Object.keys(patch).length > 0) record.updatedAt = new Date().toISOString();
+  await writeRecord(record);
+  return metadata(record);
+}
+
+async function getLocalOwnedPrototype(id, { includeHtml = false } = {}) {
+  const record = await getRecord(id);
+  if (!record || !isActive(record)) throw new ApiError(404, "Prototype not found.");
+  const result = metadata(record);
+  if (includeHtml) result.html = record.html;
+  return result;
+}
+
+async function revokeLocalPrototype(id) {
+  if (!validId(id)) throw new ApiError(404, "Prototype not found.");
+  try {
+    await unlink(path.join(DATA_DIR, id + ".json"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    throw new ApiError(404, "Prototype not found.");
+  }
+  return { id, revoked: true };
 }
 
 // Backend for the local /mcp endpoint, matching the shape used by lib/mcp-tools.mjs.
 const localMcpBackend = {
-  publish: async (input) => {
-    const result = validatePrototype(input);
-    if (result.error) throw localError(result.status, result.error);
-    return savePrototype(result.value);
-  },
-  list: async () => (await listRecords()).filter(isActive).map(metadata),
-  revoke: async (id) => {
-    if (!validId(id)) throw localError(404, "Prototype not found.");
-    try {
-      await unlink(path.join(DATA_DIR, id + ".json"));
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-      throw localError(404, "Prototype not found.");
-    }
-    return { id, revoked: true };
-  }
+  publish: (input) => createLocalPrototype(input),
+  update: (id, patch) => updateLocalPrototype(id, patch),
+  get: (id, options) => getLocalOwnedPrototype(id, options),
+  list: async (options = {}) => pageRecords(await listRecords(), options),
+  revoke: (id) => revokeLocalPrototype(id)
 };
 
 async function handleMcp(request, response) {
@@ -199,9 +260,16 @@ async function handleMcp(request, response) {
   await sendWebResponse(response, webResponse);
 }
 
-async function handleApi(request, response, pathname) {
+async function handleApi(request, response, url) {
+  const pathname = url.pathname;
+
   if (pathname === "/api/health" && request.method === "GET") {
-    sendJson(response, 200, { ok: true, name: "ShowSpace" });
+    sendJson(response, 200, { ok: true, name: "ShowSpace", version: SERVER_INFO.version });
+    return;
+  }
+  if (pathname === "/api/health") {
+    response.setHeader("allow", "GET");
+    sendJson(response, 405, { error: "Method not allowed." });
     return;
   }
 
@@ -218,32 +286,27 @@ async function handleApi(request, response, pathname) {
 
   if (pathname === "/api/prototypes" && request.method === "GET") {
     const records = await listRecords();
+    if (url.searchParams.has("limit") || url.searchParams.has("cursor")) {
+      sendJson(response, 200, pageRecords(records, {
+        limit: url.searchParams.get("limit") ?? undefined,
+        cursor: url.searchParams.get("cursor") ?? undefined
+      }));
+      return;
+    }
     sendJson(response, 200, records.filter(isActive).map(metadata));
     return;
   }
 
   if (pathname === "/api/prototypes" && request.method === "POST") {
-    let payload;
-    try {
-      payload = JSON.parse(await readBody(request));
-    } catch (error) {
-      sendJson(response, error.status || 400, { error: error.status ? error.message : "Request body must be valid JSON." });
-      return;
-    }
-
-    const validation = validatePrototype(payload);
-    if (validation.error) {
-      sendJson(response, validation.status, { error: validation.error });
-      return;
-    }
-    const record = await savePrototype(validation.value);
+    const record = await createLocalPrototype(await readJson(request));
     sendJson(response, 201, record);
     return;
   }
 
   const match = pathname.match(/^\/api\/prototypes\/([^/]+)$/);
+  const id = match ? decodeURIComponent(match[1]) : "";
   if (match && request.method === "GET") {
-    const record = await getRecord(match[1]);
+    const record = await getRecord(id);
     if (!record || !isActive(record)) {
       sendJson(response, 404, { error: "Prototype not found." });
       return;
@@ -252,16 +315,20 @@ async function handleApi(request, response, pathname) {
     return;
   }
 
+  if (match && request.method === "PATCH") {
+    const record = await updateLocalPrototype(id, await readJson(request));
+    sendJson(response, 200, record);
+    return;
+  }
+
   if (match && request.method === "DELETE") {
-    const revoked = await localMcpBackend.revoke(match[1]).catch((error) => {
-      if (error.status === 404) return null;
-      throw error;
-    });
-    if (!revoked) {
-      sendJson(response, 404, { error: "Prototype not found." });
-      return;
-    }
-    sendJson(response, 200, revoked);
+    sendJson(response, 200, await revokeLocalPrototype(id));
+    return;
+  }
+
+  if (match) {
+    response.setHeader("allow", "GET, PATCH, DELETE");
+    sendJson(response, 405, { error: "Method not allowed." });
     return;
   }
 
@@ -291,14 +358,14 @@ async function serveStatic(response, pathname) {
 }
 
 const server = http.createServer(async (request, response) => {
+  let url = new URL(request.url || "/", "http://" + HOST + ":" + PORT);
   try {
-    const url = new URL(request.url || "/", "http://" + HOST + ":" + PORT);
     if (url.pathname === "/mcp") {
       await handleMcp(request, response);
       return;
     }
     if (url.pathname.startsWith("/api/")) {
-      await handleApi(request, response, url.pathname);
+      await handleApi(request, response, url);
       return;
     }
     if (/^\/p\/[0-9a-f-]{36}\/?$/i.test(url.pathname)) {
@@ -307,8 +374,16 @@ const server = http.createServer(async (request, response) => {
     }
     await serveStatic(response, url.pathname);
   } catch (error) {
-    if (!response.headersSent) sendJson(response, error.status || 500, { error: error.status ? error.message : "ShowSpace could not complete the request." });
-    else response.destroy(error);
+    if (!url.pathname.startsWith("/api/")) {
+      if (!response.headersSent) sendJson(response, typeof error?.status === "number" ? error.status : 500, { error: error instanceof Error ? error.message : "ShowSpace could not complete the request." });
+      else response.destroy(error);
+      return;
+    }
+    if (response.headersSent) {
+      response.destroy(error);
+      return;
+    }
+    sendApiError(response, error, "local.api", request);
   }
 });
 

@@ -1,4 +1,5 @@
-import { getPublicConfig, sendJson } from "../lib/prototype-store.mjs";
+import { getPublicConfig } from "../lib/prototype-store.mjs";
+import { sendJson } from "../lib/api-response.mjs";
 
 // Public Supabase Auth settings for the browser (URL + publishable/anon key).
 // The service key never leaves server environment variables.

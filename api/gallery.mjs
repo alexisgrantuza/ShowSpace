@@ -1,10 +1,10 @@
 import {
-  ApiError,
   authenticateRequest,
   listOwnedPrototypes,
-  listSharedPrototypes,
-  sendJson
+  listSharedPrototypes
 } from "../lib/prototype-store.mjs";
+import { sendJson } from "../lib/api-response.mjs";
+import { sendApiError } from "../lib/observability.mjs";
 
 // Signed-in gallery: the user's prototypes plus workspace-visible prototypes
 // shared by other signed-in ShowSpace users.
@@ -26,7 +26,6 @@ export default async function handler(request, response) {
     ]);
     sendJson(response, 200, { mine, shared });
   } catch (error) {
-    const status = error instanceof ApiError ? error.status : 500;
-    sendJson(response, status, { error: error instanceof Error ? error.message : "ShowSpace could not load the gallery." });
+    sendApiError(response, error, "api.gallery", request);
   }
 }
