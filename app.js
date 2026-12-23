@@ -1527,7 +1527,7 @@
     oauthStatus.textContent = "Checking authorization request…";
     showOAuthGate();
     try {
-      const response = await fetch("/api/oauth/authorize" + location.search, {
+      const response = await fetch("/api/oauth?endpoint=authorize" + location.search, {
         cache: "no-store",
         headers: await apiHeaders()
       });
@@ -1562,7 +1562,7 @@
     oauthStatus.classList.remove("oauth-error");
     oauthStatus.textContent = decision === "allow" ? "Authorizing client…" : "Denying request…";
     try {
-      const response = await fetch("/api/oauth/authorize" + location.search, {
+      const response = await fetch("/api/oauth?endpoint=authorize" + location.search, {
         method: "POST",
         headers: await apiHeaders(true),
         body: JSON.stringify({ decision })
