@@ -2,7 +2,7 @@
 
 A standalone prototype review space. Connect Codex through MCP, publish a self-contained HTML prototype from the current project, and review it in ShowSpace with explicit visibility controls.
 
-The hosted model is the default: a user signs in to ShowSpace with an email magic link, creates a ShowSpace API token in the **Connect Codex** dialog, connects Codex to the hosted `/mcp` endpoint, and asks Codex to publish a prototype. New prototypes are private until their owner shares them.
+The hosted model is the default: a user signs in to ShowSpace with an email magic link, adds the ShowSpace MCP **Server URL** in Codex with **Authentication: OAuth**, approves access in the browser, and asks Codex to publish a prototype. No personal token needs to be copied for the normal path; personal API tokens remain an **Advanced** fallback. New prototypes are private until their owner shares them.
 
 The bundled `prototypes/contact-company-details.html` is a real Moonbreak mobile design-review prototype (Contact / Company, Centered / Compact, Current vs Prototype, Full page) built in Codex as a self-contained single-file HTML page. It is not preloaded into the gallery.
 
@@ -11,8 +11,19 @@ The bundled `prototypes/contact-company-details.html` is a real Moonbreak mobile
 Hosted ShowSpace is deployed at `https://showspace-two.vercel.app`. Codex talks to the remote MCP endpoint at `/mcp` over Streamable HTTP; no local script or `npm install` is needed for the hosted path.
 
 1. Sign in to ShowSpace with your email magic link and open **Connect Codex**.
-2. Create an API token with a label (for example `Codex laptop`) and an optional expiration. The token is shown once; copy it before closing the dialog. ShowSpace stores only its SHA-256 hash.
-3. Copy the generated Codex config into `%USERPROFILE%\.codex\config.toml` and restart Codex:
+2. In Codex, open settings and choose **Add custom MCP server**. Set the **Server URL** to `https://showspace-two.vercel.app/mcp` (use **Copy URL** in the Connect dialog) and keep **Authentication** set to **OAuth**.
+3. Codex opens a browser window on ShowSpace. Sign in if needed, check the client name and redirect URI, then choose **Allow access**. ShowSpace returns a one-time authorization code to Codex, which exchanges it (with PKCE) for a revocable MCP access token.
+4. Open the project you want Codex to prototype and ask it to create a self-contained HTML prototype and publish it to ShowSpace.
+5. Codex uses the ShowSpace MCP tools to publish, update, inspect, list, and revoke prototypes. Tell it the review URL it returns.
+
+Approved OAuth connections appear in the Connect Codex dialog under **Advanced** alongside personal tokens; **Revoke** takes effect immediately, revokes the grant and all its access/refresh tokens, and the next MCP call returns 401. OAuth access tokens last 1 hour and refresh tokens last 30 days (rotated on every refresh, reuse rejected).
+
+#### Advanced fallback: personal API token
+
+Clients that do not support OAuth (or scripts) can still use a personal `ss_live_…` bearer token:
+
+1. Open **Connect Codex → Advanced** and create a token with a label (for example `Codex laptop`) and an optional expiration. The token is shown once; copy it before closing the dialog. ShowSpace stores only its SHA-256 hash.
+2. Copy the generated Codex config into `%USERPROFILE%\.codex\config.toml` and restart Codex:
 
        [mcp_servers.showspace]
        url = "https://showspace-two.vercel.app/mcp"
@@ -22,10 +33,22 @@ Hosted ShowSpace is deployed at `https://showspace-two.vercel.app`. Codex talks 
 
        codex mcp add showspace --url https://showspace-two.vercel.app/mcp --bearer-token-env-var SHOWSPACE_API_TOKEN
 
-4. Open the project you want Codex to prototype and ask it to create a self-contained HTML prototype and publish it to ShowSpace.
-5. Codex uses the ShowSpace MCP tools to publish, update, inspect, list, and revoke prototypes. Tell it the review URL it returns.
+Tokens and OAuth grants can be listed, labeled, expired, and revoked from the same Connect Codex dialog; **Revoke** takes effect immediately and the next MCP call with that token returns 401. The panel also keeps a manual paste fallback for an existing token in the current browser tab only.
 
-Tokens can be listed, labeled, expired, and revoked from the same Connect Codex dialog; **Revoke** takes effect immediately and the next MCP call with that token returns 401. The panel also keeps a manual paste fallback for an existing token in the current browser tab only. MCP OAuth (one-click browser sign-in without a pasted token) is deferred as R-2a..R-2e in `docs/mcp-saas-plan.md`.
+### MCP OAuth endpoints
+
+ShowSpace is its own OAuth 2.1 authorization server for the `/mcp` resource; Supabase Auth stays the sign-in identity and the browser hands the signed-in session to ShowSpace only when you click **Allow access**.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | RFC 9728 protected-resource metadata (`resource`, `authorization_servers`, `scopes_supported: ["mcp:tools"]`). |
+| `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration` | RFC 8414 authorization-server metadata (`issuer`, authorization/token/registration endpoints, `S256` PKCE, public clients `none`). |
+| `POST /api/oauth/register` | Dynamic client registration (RFC 7591) for public clients (`ss_client_…`); HTTPS or loopback-HTTP redirect URIs only, no fragments or userinfo. HTTPS `client_id` metadata documents (CIMD) are also resolved with a 5s timeout and 64 KB cap. |
+| `GET /oauth/authorize` (page) | Consent screen showing client name, redirect URI, and scope, with **Allow access** / **Deny**. |
+| `POST /api/oauth/authorize` | Session-only consent decision; issues a one-time 5-minute `ss_code_…` authorization code (hashed at rest) and redirects to the registered `redirect_uri` with `state`. |
+| `POST /api/oauth/token` | Form-urlencoded or JSON token endpoint; exchanges an authorization code with PKCE `S256` for `ss_oauth_…` access (1 hour) + `ss_refresh_…` refresh (30 days) tokens, and rotates refresh tokens. |
+
+`/mcp` 401 responses include `WWW-Authenticate: Bearer realm="showspace", resource_metadata="…/.well-known/oauth-protected-resource/mcp", scope="mcp:tools"` (plus `error="invalid_token"` when a bad token was supplied), so Codex can discover the flow from the Server URL alone.
 
 ### MCP tools
 
@@ -93,7 +116,7 @@ The remote endpoint for a local deployment can be pointed at hosted ShowSpace by
 
 ## Supabase-backed hosting
 
-ShowSpace stores prototype metadata, versions, hashed API tokens, audit events, and usage events in Supabase Postgres, and prototype HTML in a private Supabase Storage bucket. Operational tables (`showspace_prototype_versions`, `showspace_audit_log`, `showspace_usage_events`) are server-only with RLS enabled and no `anon`/`authenticated` grants. `/p/:id` serves active, unexpired prototypes according to `visibility` and the viewer's session.
+ShowSpace stores prototype metadata, versions, hashed API tokens, hashed OAuth clients/codes/tokens/grants, audit events, and usage events in Supabase Postgres, and prototype HTML in a private Supabase Storage bucket. Operational and OAuth tables (`showspace_prototype_versions`, `showspace_audit_log`, `showspace_usage_events`, `showspace_oauth_clients`, `showspace_oauth_grants`, `showspace_oauth_codes`, `showspace_oauth_tokens`) are server-only with RLS enabled and no `anon`/`authenticated` grants. `/p/:id` serves active, unexpired prototypes according to `visibility` and the viewer's session.
 
 ### Prepare a Supabase project
 
@@ -102,6 +125,7 @@ Use a **separate Supabase project for ShowSpace**. Do not reuse another product'
 1. `supabase/migrations/20261222125400_create_showspace_tables.sql`
 2. `supabase/migrations/20261223120000_add_visibility_and_rls.sql`
 3. `supabase/migrations/20261223150000_storage_versions_ops.sql` — adds Storage/version/quota columns, operational tables, and creates the private `showspace-prototypes` bucket (2 MB per object, `text/html`).
+4. `supabase/migrations/20261224000000_mcp_oauth.sql` — adds the OAuth client, grant, code, and token tables (hashed at rest, server-only) and extends the audit actor type with `oauth`.
 
 Create or invite the owner account in Supabase Auth (email magic links) and copy the user's UUID from the Auth user list. In Supabase Auth URL configuration, set the Site URL to the hosted origin and add redirect URLs for the hosted site (for example `https://showspace-two.vercel.app/**`) and, if desired, `http://localhost:4173/**`. Enable the Email provider for magic links and keep anonymous sign-ins off.
 
@@ -110,7 +134,7 @@ Set these server environment variables in the Vercel project for Preview and Pro
 - `SUPABASE_URL` — the ShowSpace project's URL.
 - `SUPABASE_ANON_KEY` — the public anon/publishable key, used by `/api/config` for browser Auth and token verification. It is safe for browsers but still comes from server env.
 - `SUPABASE_SECRET_KEY` — the server-only `sb_secret_…` key. Never add it to HTML, browser JavaScript, Codex config, or a shared prototype. The legacy `SUPABASE_SERVICE_ROLE_KEY` name is also accepted for older JWT-style keys.
-- `SHOWSPACE_PUBLIC_URL` — optional production HTTPS origin. Preview links use the deployment request host.
+- `SHOWSPACE_PUBLIC_URL` — optional production HTTPS origin. Used for review links and for OAuth issuer/endpoint/resource metadata; when unset, metadata falls back to the deployment request host.
 - `CRON_SECRET` — a long random bearer secret for `/api/cleanup` and the Vercel cron in `vercel.json`. If unset, `/api/cleanup` returns 503.
 - Optional overrides: `SHOWSPACE_MAX_PROTOTYPES`, `SHOWSPACE_STORAGE_QUOTA_BYTES`, `SHOWSPACE_RATE_LIMIT_WRITES`.
 
@@ -118,7 +142,7 @@ Connect the repository to Vercel with the project root at the repository root. T
 
 ### Create and revoke Codex API tokens
 
-The normal path is the **Connect Codex** dialog, which uses the signed-in session to list tokens, create a labeled token (optionally with an expiry), show the token once, and revoke it. Token endpoints are session-only: an MCP token cannot create, list, or revoke tokens (it receives 403). Each token records `last_used_at` on authentication.
+The normal path is the **Connect Codex** dialog: OAuth connections appear as `Client name (OAuth)` entries and personal tokens as regular entries. The signed-in session can list tokens/grants, create a labeled token (optionally with an expiry), show the token once, and revoke either kind; revoking an OAuth grant revokes the grant and all its access/refresh tokens. Token endpoints are session-only: an MCP token or OAuth access token cannot create, list, or revoke tokens (it receives 403). Each personal token records `last_used_at` on authentication; OAuth tokens and grants do too (throttled to once per minute).
 
 A CLI fallback remains for bootstrapping or service use:
 
@@ -145,32 +169,35 @@ The script is idempotent for rows already migrated and prints each migrated prot
 ### Operations
 
 - `GET /api/health` — returns `{ ok, name, version, storageConfigured, authConfigured, time }` without secrets.
-- `GET /api/cleanup` (or `POST`) with `Authorization: Bearer <CRON_SECRET>` — purges revoked and expired prototypes with their Storage objects and version rows, deletes orphaned Storage objects not referenced by any active prototype/version, and removes rate-limit usage events older than 24 hours. Vercel Cron invokes it with the `CRON_SECRET` bearer token.
-- Audit events for `publish`, `update`, `revoke`, `token.create`, and `token.revoke` are written to `showspace_audit_log` with owner, actor type (`session`/`token`), actor id, prototype id, and metadata.
+- `GET /api/cleanup` (or `POST`) with `Authorization: Bearer <CRON_SECRET>` — purges revoked and expired prototypes with their Storage objects and version rows, deletes orphaned Storage objects not referenced by any active prototype/version, removes rate-limit usage events older than 24 hours, and deletes expired/stale OAuth codes, tokens, and grants. Vercel Cron invokes it with the `CRON_SECRET` bearer token.
+- Audit events for `publish`, `update`, `revoke`, `token.create`, and `token.revoke` are written to `showspace_audit_log` with owner, actor type (`session`/`token`/`oauth`/`system`), actor id (the OAuth grant id for OAuth actors), prototype id, and metadata (OAuth events include `via: "oauth"`, `grantId`, `clientId`, and scope/resource where relevant).
 - API and MCP routes emit single-line structured JSON warning/error logs to stderr with status, code, and path/tool only; headers, tokens, request bodies, and prototype HTML are never logged.
 
 ## Files
 
 - `api/prototypes/` — hosted Vercel API functions for authenticated publishing, paginated listing, metadata/HTML retrieval, updates, and revocation.
-- `api/tokens/` — session-only API token list/create/revoke handlers.
+- `api/oauth/` — OAuth discovery (protected-resource + authorization-server metadata), dynamic client registration, consent/authorize, and token/refresh handlers.
+- `api/tokens/` — session-only API token list/create/revoke handlers (also lists and revokes OAuth grants).
 - `api/config.mjs` — public Supabase URL + anon/publishable key for browser Auth (never the secret key).
 - `api/gallery.mjs` — authenticated `{ mine, shared }` gallery data.
-- `api/mcp.mjs` — hosted Streamable HTTP MCP endpoint, rewritten from `/mcp`.
+- `api/mcp.mjs` — hosted Streamable HTTP MCP endpoint, rewritten from `/mcp`, with OAuth bearer challenge metadata.
 - `api/health.mjs` — health/configuration summary.
 - `api/cleanup.mjs` — `CRON_SECRET`-protected cleanup endpoint used by Vercel Cron.
-- `lib/prototype-store.mjs` — server-only Supabase REST/Storage access, session/token auth, validation, visibility/expiry, versions, dedupe/idempotency, quotas/rate limits, tokens, audit, usage events, and cleanup.
+- `lib/oauth.mjs` — OAuth 2.1 authorization-server logic: metadata, client registration/CIMD, authorization validation, hashed codes, PKCE token exchange, refresh rotation, OAuth access-token authentication, grant listing/revocation, and cleanup.
+- `lib/public-url.mjs` — shared public origin resolution (`SHOWSPACE_PUBLIC_URL` or request host).
+- `lib/prototype-store.mjs` — server-only Supabase REST/Storage access, session/token/OAuth auth, validation, visibility/expiry, versions, dedupe/idempotency, quotas/rate limits, tokens and OAuth grants, audit, usage events, and cleanup.
 - `lib/supabase.mjs` — minimal Supabase PostgREST, Auth, and Storage REST client.
 - `lib/validation.mjs` — single source of truth for payload limits, validation, quotas, and rate-limit env overrides.
 - `lib/mcp-tools.mjs` — shared MCP tool definitions (schemas, annotations, descriptions, resource template) used by hosted `/mcp` and stdio.
 - `lib/mcp-http.mjs` — builds the authenticated, owner-scoped MCP server for each hosted request.
-- `lib/observability.mjs` / `lib/api-response.mjs` / `lib/errors.mjs` — structured logging, JSON responses, and API errors.
+- `lib/observability.mjs` / `lib/api-response.mjs` / `lib/errors.mjs` — structured logging, JSON responses, API errors, and OAuth error serialization (`error`/`error_description`).
 - `lib/node-http-adapter.mjs` — Node request/response bridge for the web-standard MCP handler.
 - `server.mjs` — local static app server, local prototype API, `/api/config`, `/api/gallery`, `/api/health`, and local `/mcp` endpoint (supports `SHOWSPACE_DATA_DIR` for tests).
 - `mcp-server.mjs` — optional stdio MCP bridge over the REST API.
-- `app.js` — magic-link PKCE sign-in, session refresh, lazy real gallery previews, uploads, token manager / MCP connection help, publishing with visibility/expiry, review dialog, and keyboard/focus handling.
-- `index.html` / `styles.css` — ShowSpace workspace shell, sign-in gate, gallery grid, review dialog, sharing options, token manager, and sharing sheet.
-- `tests/` — `node --test` coverage for hosted `/mcp`, auth/visibility/expiry, tokens, quotas/rate limits, versions/updates, pagination, cleanup, validation, secret guard, local API, local `/mcp`, and stdio (`npm test` runs the secret guard plus 35 tests).
-- `supabase/migrations/` — RLS-protected schema, visibility migration, and Storage/version/operations migration.
+- `app.js` — magic-link PKCE sign-in, session refresh, OAuth consent gate with pending-request resume after magic-link sign-in, lazy real gallery previews, uploads, OAuth-first Connect dialog / token manager, publishing with visibility/expiry, review dialog, and keyboard/focus handling.
+- `index.html` / `styles.css` — ShowSpace workspace shell, sign-in gate, OAuth consent gate, gallery grid, review dialog, sharing options, OAuth-first Connect dialog with Advanced token fallback, and sharing sheet.
+- `tests/` — `node --test` coverage for hosted `/mcp`, OAuth discovery/registration/consent/PKCE/refresh/revocation/cleanup, auth/visibility/expiry, tokens, quotas/rate limits, versions/updates, pagination, cleanup, validation, secret guard, local API, local `/mcp`, and stdio (`npm test` runs the secret guard plus 43 tests).
+- `supabase/migrations/` — RLS-protected schema, visibility migration, Storage/version/operations migration, and MCP OAuth migration.
 - `scripts/check-secrets.mjs` — pretest/CI secret guard for tracked files.
 - `scripts/create-api-token.mjs` — CLI fallback for minting a personal MCP token.
 - `scripts/migrate-html-to-storage.mjs` — one-time migration of legacy inline-HTML rows into Storage.
@@ -185,7 +212,7 @@ Run all checks locally:
 
     npm test
 
-`pretest` runs `scripts/check-secrets.mjs`, which fails if a tracked/untracked non-ignored file contains a real-looking `sb_secret_…` or `ss_live_…` literal (placeholders and docs are allowed). The test suite uses an in-memory mock of Supabase REST/Auth/Storage, so no live credentials are needed. GitHub Actions runs the same command on Node 20 for every push and pull request.
+`pretest` runs `scripts/check-secrets.mjs`, which fails if a tracked/untracked non-ignored file contains a real-looking `sb_secret_…` or `ss_live_…` literal (placeholders and docs are allowed). The test suite uses an in-memory mock of Supabase REST/Auth/Storage, so no live credentials are needed; OAuth coverage includes protected-resource/authorization-server metadata, CORS, DCR/CIMD validation, session-only consent, PKCE code exchange, refresh rotation and reuse rejection, OAuth MCP scoping/audit, token-manager revocation, and cleanup. GitHub Actions runs the same command on Node 20 for every push and pull request.
 
 ## Bundled prototype
 

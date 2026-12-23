@@ -9,7 +9,11 @@ const TABLE_MAP = {
   showspace_prototypes: "prototypes",
   showspace_prototype_versions: "versions",
   showspace_audit_log: "audit",
-  showspace_usage_events: "usage"
+  showspace_usage_events: "usage",
+  showspace_oauth_clients: "oauthClients",
+  showspace_oauth_grants: "oauthGrants",
+  showspace_oauth_codes: "oauthCodes",
+  showspace_oauth_tokens: "oauthTokens"
 };
 
 function selectFields(rows, columns) {
@@ -122,6 +126,48 @@ function applyDefaults(tableName, row) {
       };
     case "usage":
       return { id: randomUUID(), created_at: now, bytes: 0, ...row };
+    case "oauthClients":
+      return {
+        client_name: "MCP client",
+        redirect_uris: [],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        scope: "mcp:tools",
+        client_uri: null,
+        logo_uri: null,
+        created_at: now,
+        updated_at: now,
+        ...row
+      };
+    case "oauthGrants":
+      return {
+        id: randomUUID(),
+        client_name: null,
+        scope: "mcp:tools",
+        created_at: now,
+        last_used_at: null,
+        revoked_at: null,
+        ...row
+      };
+    case "oauthCodes":
+      return {
+        id: randomUUID(),
+        client_name: null,
+        scope: "mcp:tools",
+        code_challenge_method: "S256",
+        used_at: null,
+        created_at: now,
+        ...row
+      };
+    case "oauthTokens":
+      return {
+        id: randomUUID(),
+        last_used_at: null,
+        revoked_at: null,
+        created_at: now,
+        ...row
+      };
     default:
       return { id: randomUUID(), created_at: now, ...row };
   }
@@ -171,6 +217,10 @@ export async function startMockSupabase({
     versions: [],
     audit: [],
     usage: [],
+    oauthClients: [],
+    oauthGrants: [],
+    oauthCodes: [],
+    oauthTokens: [],
     storage: new Map(),
     buckets: new Set([BUCKET]),
     sessions: new Map((sessions || []).map((session) => [
@@ -391,6 +441,12 @@ export async function startMockSupabase({
         }
         if (tableName === "tokens" && removedIds.size) {
           // Token rows are removed during cleanup tests; nothing else references them.
+        }
+        if (tableName === "oauthGrants" && removedIds.size) {
+          state.oauthTokens = state.oauthTokens.filter((token) => !removedIds.has(token.grant_id));
+        }
+        if (tableName === "oauthClients" && removedIds.size) {
+          // Client rows are not deleted by the app; nothing references them on delete.
         }
         sendJson(response, 200, selectFields(rows, select));
         return;

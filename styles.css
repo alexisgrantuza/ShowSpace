@@ -1766,6 +1766,39 @@ h1 {
 }
 .connect-warning b { flex: none; color: var(--ink, #172033); }
 .connect-status { margin: 14px 0 0; color: var(--ink-2, #647089); font-size: 12px; line-height: 1.5; }
+.connect-advanced {
+  margin-top: 16px;
+  border: 1px solid var(--line, #e7eaf0);
+  border-radius: 16px;
+  background: var(--surface-2, #f8f9fc);
+}
+.connect-advanced summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  color: var(--ink, #172033);
+  font-size: 13px;
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+.connect-advanced summary::-webkit-details-marker { display: none; }
+.connect-advanced summary::after {
+  content: "+";
+  flex: none;
+  color: var(--ink-2, #647089);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1;
+}
+.connect-advanced[open] summary::after { content: "–"; }
+.connect-advanced summary:focus-visible { outline: 3px solid rgba(49, 97, 245, .22); outline-offset: 2px; border-radius: 12px; }
+.connect-advanced-body { padding: 0 18px 18px; }
+.connect-advanced-body > .connect-hint { margin: 0 0 14px !important; }
+.connect-advanced-grid { margin-top: 0; }
+.connect-advanced-grid .connect-step { background: var(--surface, #fff); }
 @media (max-width: 700px) {
   .head-actions { flex-direction: column-reverse; align-items: stretch; width: 100%; }
   .head-actions .btn { justify-content: center; }
@@ -1864,6 +1897,50 @@ h1 {
   color: var(--ink-3);
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* OAuth consent screen (same shell as the sign-in gate) */
+.oauth-card { width: min(500px, 100%); }
+.oauth-facts {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.oauth-facts > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+.oauth-facts dt {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.oauth-facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.oauth-mono {
+  color: var(--ink-2) !important;
+  font-family: var(--font-mono);
+  font-size: 12px !important;
+}
+.oauth-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+.oauth-actions .btn { flex: 1; height: 42px; }
+@media (max-width: 460px) {
+  .oauth-facts > div { grid-template-columns: 1fr; gap: 2px; }
 }
 
 /* ============================================================

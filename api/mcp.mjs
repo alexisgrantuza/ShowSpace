@@ -8,6 +8,7 @@ import {
   toWebRequest
 } from "../lib/node-http-adapter.mjs";
 import { logEvent, logError, sendApiError } from "../lib/observability.mjs";
+import { mcpChallengeHeader } from "../lib/oauth.mjs";
 
 // Hosted Streamable HTTP MCP endpoint, rewritten from /mcp (see vercel.json).
 // Stateless: every request is authenticated with a ShowSpace bearer token and
@@ -16,10 +17,11 @@ export default async function handler(request, response) {
   try {
     const actor = await authenticateActor(request);
     if (!actor) {
-      response.setHeader("www-authenticate", 'Bearer realm="showspace"');
+      const hasAuth = Boolean(String(request.headers?.authorization || request.headers?.Authorization || "").trim());
+      response.setHeader("www-authenticate", mcpChallengeHeader(request, { invalidToken: hasAuth }));
       sendJson(response, 401, {
         error: "invalid_token",
-        error_description: "A valid ShowSpace API token is required."
+        error_description: "Connect with OAuth or authenticate with a valid ShowSpace personal API token."
       });
       return;
     }

@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex,nofollow">
   <title>ShowSpace — prototype reviews</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 
@@ -25,6 +25,35 @@
     </form>
     <p class="auth-status" id="auth-status" role="status">Enter your email and we’ll send a one-time sign-in link.</p>
     <p class="auth-note">No password needed. Prototypes you publish start private to your account.</p>
+  </div>
+</section>
+
+<section class="auth-gate oauth-gate" id="oauth-gate" aria-labelledby="oauth-title" hidden>
+  <div class="auth-card oauth-card">
+    <div class="brand"><span class="mark">S</span>ShowSpace</div>
+    <p class="eyebrow">Authorize MCP client</p>
+    <h1 id="oauth-title">Connect a client to ShowSpace</h1>
+    <p class="auth-lead" id="oauth-lead">A client is asking to publish and manage prototypes in your ShowSpace account.</p>
+    <dl class="oauth-facts" id="oauth-facts">
+      <div>
+        <dt>Client</dt>
+        <dd id="oauth-client-name">Unknown client</dd>
+      </div>
+      <div>
+        <dt>Redirects to</dt>
+        <dd id="oauth-redirect" class="oauth-mono">—</dd>
+      </div>
+      <div>
+        <dt>Access</dt>
+        <dd id="oauth-scope" class="oauth-mono">mcp:tools</dd>
+      </div>
+    </dl>
+    <div class="oauth-actions" id="oauth-actions">
+      <button class="btn btn-primary" id="oauth-allow" type="button">Allow access</button>
+      <button class="btn btn-secondary" id="oauth-deny" type="button">Deny</button>
+    </div>
+    <p class="auth-status" id="oauth-status" role="status"></p>
+    <p class="auth-note">Only allow clients you trust. You can revoke this OAuth connection later from Connect Codex → Advanced → API tokens.</p>
   </div>
 </section>
 
@@ -169,55 +198,85 @@
       <div class="connect-step">
         <span class="step-n">01</span>
         <div>
-          <b>Create a ShowSpace token</b>
-          <p>Create an API token for Codex, then copy the MCP config. Each token is shown once and can be revoked here at any time. Local ShowSpace can skip the token.</p>
-          <div class="token-manager" id="token-manager" hidden>
-            <form class="token-form" id="token-form" novalidate>
-              <div class="token-field token-field-label">
-                <label class="connect-label" for="token-label">Token label</label>
-                <input id="token-label" type="text" maxlength="80" autocomplete="off" placeholder="Codex laptop">
-              </div>
-              <div class="token-field">
-                <label class="connect-label" for="token-expires">Expires (optional)</label>
-                <input id="token-expires" type="datetime-local">
-              </div>
-              <button class="btn btn-primary" id="token-create" type="submit">Create token</button>
-            </form>
-            <div class="token-created" id="token-created" hidden>
-              <label class="connect-label" for="new-token">New token — copy it now</label>
-              <div class="connect-token-row">
-                <input id="new-token" type="text" readonly spellcheck="false" autocomplete="off">
-                <button class="btn btn-secondary" id="copy-new-token" type="button">Copy token</button>
-              </div>
-              <p class="connect-hint">ShowSpace stores only a hash of this token. It will not be shown again.</p>
-            </div>
-            <div class="token-list" id="token-list" aria-live="polite"></div>
-            <p class="connect-hint token-status" id="token-status" role="status"></p>
-          </div>
-          <label class="connect-label" for="api-token">Or paste an existing token</label>
+          <b>Add a custom MCP server in Codex</b>
+          <p>Open Codex settings, choose <b>Add custom MCP server</b>, and enter the Server URL below. Keep the authentication method set to <b>OAuth</b>.</p>
+          <label class="connect-label" for="oauth-server-url">Server URL</label>
           <div class="connect-token-row">
-            <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="ss_live_…" aria-describedby="api-token-hint">
-            <button class="btn btn-secondary" id="save-api-token" type="button">Use for this tab</button>
+            <input id="oauth-server-url" type="text" readonly spellcheck="false" autocomplete="off" aria-label="ShowSpace MCP server URL">
+            <button class="btn btn-secondary" id="copy-oauth-url" type="button">Copy URL</button>
           </div>
-          <p class="connect-hint" id="api-token-hint">The token is kept in this browser tab and added to the MCP config. Do not paste your Supabase secret or service role key here.</p>
+          <p class="connect-hint">Codex opens ShowSpace in your browser to sign in and approve access, so there is no token to copy.</p>
         </div>
       </div>
       <div class="connect-step">
         <span class="step-n">02</span>
         <div>
-          <b>Register the ShowSpace MCP server in Codex</b>
-          <p>Paste this into your Codex config file, then restart Codex. Codex connects to ShowSpace’s hosted MCP endpoint directly, with no local script to run.</p>
-          <textarea id="codex-config" readonly rows="6" spellcheck="false" aria-label="Codex MCP server configuration">[mcp_servers.showspace]
-url = "http://127.0.0.1:4173/mcp"
-bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
-          <button class="btn btn-secondary" id="copy-codex-config" type="button">Copy MCP config</button>
-          <p class="connect-hint">Codex’s config is usually at <code>%USERPROFILE%\.codex\config.toml</code>. Add this server entry without replacing your other settings. When using ShowSpace locally, keep <code>npm start</code> running; no API token is needed and the local server exposes the same <code>/mcp</code> endpoint.</p>
+          <b>Approve access and start publishing</b>
+          <p>In the Codex sign-in window, check the client name and redirect details, then choose <b>Allow access</b> in ShowSpace.</p>
+          <p>Once connected, ask Codex to publish your prototype. Prototypes start private to your account until you share them.</p>
+          <p class="connect-hint">Approved OAuth connections are listed under <b>Advanced</b> below. Revoke one there at any time to disconnect that client.</p>
         </div>
       </div>
     </div>
+
+    <details class="connect-advanced" id="connect-advanced">
+      <summary>Advanced: connect with a personal API token</summary>
+      <div class="connect-advanced-body">
+        <p class="connect-hint">OAuth is the recommended way to connect Codex. Personal API tokens still work as a fallback for clients that do not support OAuth. Each token is shown once and can be revoked here at any time. Local ShowSpace can skip the token.</p>
+        <div class="connect-grid connect-advanced-grid">
+          <div class="connect-step">
+            <span class="step-n">01</span>
+            <div>
+              <b>Create or paste a ShowSpace token</b>
+              <div class="token-manager" id="token-manager" hidden>
+                <form class="token-form" id="token-form" novalidate>
+                  <div class="token-field token-field-label">
+                    <label class="connect-label" for="token-label">Token label</label>
+                    <input id="token-label" type="text" maxlength="80" autocomplete="off" placeholder="Codex laptop">
+                  </div>
+                  <div class="token-field">
+                    <label class="connect-label" for="token-expires">Expires (optional)</label>
+                    <input id="token-expires" type="datetime-local">
+                  </div>
+                  <button class="btn btn-primary" id="token-create" type="submit">Create token</button>
+                </form>
+                <div class="token-created" id="token-created" hidden>
+                  <label class="connect-label" for="new-token">New token — copy it now</label>
+                  <div class="connect-token-row">
+                    <input id="new-token" type="text" readonly spellcheck="false" autocomplete="off">
+                    <button class="btn btn-secondary" id="copy-new-token" type="button">Copy token</button>
+                  </div>
+                  <p class="connect-hint">ShowSpace stores only a hash of this token. It will not be shown again.</p>
+                </div>
+                <div class="token-list" id="token-list" aria-live="polite"></div>
+                <p class="connect-hint token-status" id="token-status" role="status"></p>
+              </div>
+              <label class="connect-label" for="api-token">Or paste an existing token</label>
+              <div class="connect-token-row">
+                <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="ss_live_…" aria-describedby="api-token-hint">
+                <button class="btn btn-secondary" id="save-api-token" type="button">Use for this tab</button>
+              </div>
+              <p class="connect-hint" id="api-token-hint">The token is kept in this browser tab and added to the MCP config. Do not paste your Supabase secret or service role key here.</p>
+            </div>
+          </div>
+          <div class="connect-step">
+            <span class="step-n">02</span>
+            <div>
+              <b>Register the ShowSpace MCP server with a token</b>
+              <p>Paste this into your Codex config file, then restart Codex. Use this fallback only when OAuth is not available.</p>
+              <textarea id="codex-config" readonly rows="6" spellcheck="false" aria-label="Codex MCP server configuration">[mcp_servers.showspace]
+url = "http://127.0.0.1:4173/mcp"
+bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
+              <button class="btn btn-secondary" id="copy-codex-config" type="button">Copy MCP config</button>
+              <p class="connect-hint">Codex’s config is usually at <code>%USERPROFILE%\.codex\config.toml</code>. Add this server entry without replacing your other settings. When using ShowSpace locally, keep <code>npm start</code> running; no API token is needed and the local server exposes the same <code>/mcp</code> endpoint.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
     <div class="connect-warning">
       <b>Keep credentials private</b>
-      <span>The browser and Codex need only a ShowSpace API token. Keep the Supabase secret key in server environment settings; never put it in Codex config or a shared prototype.</span>
+      <span>With OAuth, Codex only receives a revocable ShowSpace access token. With the token fallback, the browser and Codex need only a ShowSpace API token. Keep the Supabase secret key in server environment settings; never put it in Codex config or a shared prototype.</span>
     </div>
     <p class="connect-status" id="connect-status" role="status">The MCP tool accepts prototype HTML from Codex; it does not upload or read your source files.</p>
   </section>
@@ -350,6 +409,6 @@ bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
   <span id="toast-text"></span>
 </div>
 
-<script src="app.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>
