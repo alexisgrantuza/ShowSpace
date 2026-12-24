@@ -125,6 +125,17 @@ function session(token) {
   return { authorization: "Bearer " + token };
 }
 
+async function withEnv(name, value, fn) {
+  const previous = process.env[name];
+  process.env[name] = value;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  }
+}
+
 async function registerClient(overrides = {}) {
   return call("/api/oauth/register", {
     method: "POST",
@@ -410,6 +421,27 @@ test("registers public clients and enforces redirect URI and metadata rules", as
   });
   assert.equal(malformed.status, 400);
   assert.equal(malformed.json.error, "invalid_client_metadata");
+});
+
+test("caps dynamic client registrations per hour", async () => {
+  const savedClients = supabase.state.oauthClients.splice(0);
+  try {
+    await withEnv("SHOWSPACE_OAUTH_REGISTRATIONS_PER_HOUR", "2", async () => {
+      const first = await registerClient({ client_name: "Cap 1" });
+      const second = await registerClient({ client_name: "Cap 2" });
+      assert.equal(first.status, 201, first.text);
+      assert.equal(second.status, 201, second.text);
+
+      const capped = await registerClient({ client_name: "Cap 3" });
+      assert.equal(capped.status, 429, capped.text);
+      assert.equal(capped.json.error, "temporarily_unavailable");
+      assert.equal(capped.headers.get("retry-after"), "3600");
+      assert.ok(capped.json.error_description);
+      assert.equal(supabase.state.oauthClients.length, 2);
+    });
+  } finally {
+    supabase.state.oauthClients.splice(0, supabase.state.oauthClients.length, ...savedClients);
+  }
 });
 
 test("resolves CIMD clients over HTTPS and rejects unsafe or mismatched metadata", async () => {
@@ -1013,7 +1045,7 @@ test("cleanup removes expired OAuth codes, tokens, and grants", async () => {
   supabase.state.oauthCodes.push(
     { id: "code-expired", code_hash: "hash-code-expired", expires_at: iso(-hour), used_at: null, created_at: iso(-2 * hour) },
     { id: "code-used-stale", code_hash: "hash-code-used-stale", expires_at: iso(5 * 60 * 1000), used_at: iso(-2 * day), created_at: iso(-3 * day) },
-    { id: "code-used-fresh", code_hash: "hash-code-used-fresh", expires_at: iso(5 * 60 * 1000), used_at: iso(-hour), created_at: iso(-2 * hour) }
+    { id: "code-used-fresh", code_hash: "hash-code-used-fresh", client_id: "ss_client_cleanup_code", expires_at: iso(5 * 60 * 1000), used_at: iso(-hour), created_at: iso(-2 * hour) }
   );
   supabase.state.oauthTokens.push(
     { id: "token-expired", grant_id: "grant-cleanup", token_hash: "hash-token-expired", expires_at: iso(-hour), revoked_at: null },
@@ -1025,19 +1057,28 @@ test("cleanup removes expired OAuth codes, tokens, and grants", async () => {
     { id: "grant-revoked-stale", client_id: "ss_client_cleanup_revoked", expires_at: iso(day), revoked_at: iso(-2 * day) },
     { id: "grant-active", client_id: "ss_client_cleanup_active", expires_at: iso(day), revoked_at: null }
   );
+  supabase.state.oauthClients.push(
+    { client_id: "ss_client_cleanup_orphan_stale", client_name: "Stale orphan", redirect_uris: [REDIRECT_URI], created_at: iso(-8 * day) },
+    { client_id: "ss_client_cleanup_active", client_name: "Stale with grant", redirect_uris: [REDIRECT_URI], created_at: iso(-8 * day) },
+    { client_id: "ss_client_cleanup_code", client_name: "Stale with code", redirect_uris: [REDIRECT_URI], created_at: iso(-8 * day) },
+    { client_id: "ss_client_cleanup_fresh", client_name: "Fresh unused", redirect_uris: [REDIRECT_URI], created_at: iso(-hour) }
+  );
 
   const result = await call("/api/cleanup", { headers: session(CRON_SECRET) });
   assert.equal(result.status, 200, result.text);
   assert.ok(result.json.deletedOAuthCodes >= 2, "expected at least 2 expired/stale OAuth codes deleted");
   assert.ok(result.json.deletedOAuthTokens >= 2, "expected at least 2 expired/stale OAuth tokens deleted");
   assert.ok(result.json.deletedOAuthGrants >= 2, "expected at least 2 expired/stale OAuth grants deleted");
+  assert.equal(result.json.deletedOAuthClients, 1);
   assert.equal(typeof result.json.deletedOAuthCodes, "number");
   assert.equal(typeof result.json.deletedOAuthTokens, "number");
   assert.equal(typeof result.json.deletedOAuthGrants, "number");
+  assert.equal(typeof result.json.deletedOAuthClients, "number");
 
   const hasCode = (id) => supabase.state.oauthCodes.some((row) => row.id === id);
   const hasToken = (id) => supabase.state.oauthTokens.some((row) => row.id === id);
   const hasGrant = (id) => supabase.state.oauthGrants.some((row) => row.id === id);
+  const hasClient = (id) => supabase.state.oauthClients.some((row) => row.client_id === id);
 
   assert.equal(hasCode("code-expired"), false);
   assert.equal(hasCode("code-used-stale"), false);
@@ -1048,4 +1089,8 @@ test("cleanup removes expired OAuth codes, tokens, and grants", async () => {
   assert.equal(hasGrant("grant-expired"), false);
   assert.equal(hasGrant("grant-revoked-stale"), false);
   assert.equal(hasGrant("grant-active"), true);
+  assert.equal(hasClient("ss_client_cleanup_orphan_stale"), false);
+  assert.equal(hasClient("ss_client_cleanup_active"), true);
+  assert.equal(hasClient("ss_client_cleanup_code"), true);
+  assert.equal(hasClient("ss_client_cleanup_fresh"), true);
 });

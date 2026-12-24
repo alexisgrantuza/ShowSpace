@@ -416,6 +416,43 @@ test("enforces the storage quota", async () => {
   });
 });
 
+test("counts retained Storage versions toward the storage quota", async () => {
+  const one = htmlFor("version-1");
+  const two = htmlFor("version-2");
+  const three = htmlFor("version-3");
+  const size = Buffer.byteLength(one, "utf8");
+  assert.equal(Buffer.byteLength(two, "utf8"), size);
+  assert.equal(Buffer.byteLength(three, "utf8"), size);
+  // Room for two objects, but not the third retained version.
+  await withEnv("SHOWSPACE_STORAGE_QUOTA_BYTES", String(size * 2 + 10), async () => {
+    const created = await api("/api/prototypes", {
+      method: "POST",
+      token: SESSION_B,
+      body: { title: "Version quota", html: one }
+    });
+    assert.equal(created.status, 201, created.text);
+    const id = created.json.id;
+
+    const updated = await api(`/api/prototypes/${id}`, {
+      method: "PATCH",
+      token: SESSION_B,
+      body: { html: two }
+    });
+    assert.equal(updated.status, 200, updated.text);
+    assert.equal(updated.json.version, 2);
+
+    const rejected = await api(`/api/prototypes/${id}`, {
+      method: "PATCH",
+      token: SESSION_B,
+      body: { html: three }
+    });
+    assert.equal(rejected.status, 429, rejected.text);
+    assert.equal(rejected.json.code, "storage_quota_exceeded");
+
+    await api(`/api/prototypes/${id}`, { method: "DELETE", token: SESSION_B });
+  });
+});
+
 test("rate limits writes with 429, retry-after, and rate_limited code", async () => {
   await withEnv("SHOWSPACE_RATE_LIMIT_WRITES", "2", async () => {
     const first = await callTool("publish_prototype", { title: "Rate 1", html: htmlFor("rate-1") }, { token: TOKEN_C });

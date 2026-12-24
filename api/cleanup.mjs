@@ -9,7 +9,8 @@ function authorized(request, secret) {
 
 // Scheduled cleanup endpoint (Vercel Cron sends GET with the CRON_SECRET
 // bearer token). Purges revoked/expired prototypes, their Storage objects,
-// orphaned Storage objects, and old rate-limit usage events.
+// orphaned Storage objects, old rate-limit usage events, and expired/stale
+// OAuth codes, tokens, grants, and unused clients.
 export default async function handler(request, response) {
   try {
     if (request.method !== "GET" && request.method !== "POST") {
