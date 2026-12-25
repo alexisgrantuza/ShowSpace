@@ -522,11 +522,7 @@ svg { display: block; }
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
-  text-align: left;
-  transition: background var(--dur), border-color var(--dur);
 }
-
-.ws:hover { background: var(--surface-2); border-color: var(--line-strong); }
 
 .ws-badge {
   display: grid;
@@ -557,7 +553,6 @@ svg { display: block; }
   color: var(--ink-3);
   font-size: 11.5px;
 }
-.ws > svg { width: 15px; height: 15px; flex: none; color: var(--ink-3); }
 
 .nav-label {
   padding: 0 10px 8px;

@@ -43,7 +43,7 @@ ShowSpace is its own OAuth 2.1 authorization server for the `/mcp` resource; Sup
 | --- | --- |
 | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | RFC 9728 protected-resource metadata (`resource`, `authorization_servers`, `scopes_supported: ["mcp:tools"]`). |
 | `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration` | RFC 8414 authorization-server metadata (`issuer`, authorization/token/registration endpoints, `S256` PKCE, public clients `none`). |
-| `POST /api/oauth/register` | Dynamic client registration (RFC 7591) for public clients (`ss_client_…`); HTTPS or loopback-HTTP redirect URIs only, no fragments or userinfo. HTTPS `client_id` metadata documents (CIMD) are also resolved with a 5s timeout and 64 KB cap. |
+| `POST /api/oauth/register` | Dynamic client registration (RFC 7591) for public clients (`ss_client_…`); HTTPS or loopback-HTTP redirect URIs only, no fragments or userinfo. HTTPS `client_id` metadata documents (CIMD) are also resolved with a 5s timeout and 64 KB cap. Unauthenticated registrations are capped globally per hour (`SHOWSPACE_OAUTH_REGISTRATIONS_PER_HOUR`, default 120) and the endpoint returns `429 temporarily_unavailable` with `retry-after` when the cap is reached. |
 | `GET /oauth/authorize` (page) | Consent screen showing client name, redirect URI, and scope, with **Allow access** / **Deny**. |
 | `POST /api/oauth/authorize` | Session-only consent decision; issues a one-time 5-minute `ss_code_…` authorization code (hashed at rest) and redirects to the registered `redirect_uri` with `state`. |
 | `POST /api/oauth/token` | Form-urlencoded or JSON token endpoint; exchanges an authorization code with PKCE `S256` for `ss_oauth_…` access (1 hour) + `ss_refresh_…` refresh (30 days) tokens, and rotates refresh tokens. |
@@ -84,8 +84,9 @@ The gallery shows real previews fetched lazily per signed-in viewer; only cards 
 - HTML is stored in a private Supabase Storage bucket (`showspace-prototypes`) under `<owner_id>/<prototype_id>/v<version>.html`; database rows keep metadata, hashes, byte counts, and version numbers. Legacy inline-HTML rows remain readable until migrated.
 - Per-user quotas and rate limits return HTTP 429 with a `code` (`quota_exceeded`, `storage_quota_exceeded`, `rate_limited`) and `retry-after` for rate limits:
   - 100 active prototypes per user (`SHOWSPACE_MAX_PROTOTYPES`)
-  - 100 MB of active prototype HTML per user (`SHOWSPACE_STORAGE_QUOTA_BYTES`)
+  - 100 MB of active prototype HTML per user, including retained HTML versions (`SHOWSPACE_STORAGE_QUOTA_BYTES`)
   - 20 prototype writes per minute (`SHOWSPACE_RATE_LIMIT_WRITES`)
+- Updating a prototype's HTML keeps earlier versions in the private bucket for history, and every retained version counts toward the storage quota. Revoking a prototype frees its quota immediately; the scheduled cleanup later deletes its rows and Storage objects.
 - Repeating an identical `title` + `html` + `visibility` within a short window returns the existing active prototype instead of creating a duplicate. Clients can also pass an explicit `idempotencyKey` to make retries safe.
 - `list_prototypes` is paginated to keep tool responses bounded (max 100 per page).
 - New prototypes default to private; only widen visibility when the content is approved for the intended audience. Do not publish private source, secrets, or customer data.
@@ -116,7 +117,7 @@ The remote endpoint for a local deployment can be pointed at hosted ShowSpace by
 
 ## Supabase-backed hosting
 
-ShowSpace stores prototype metadata, versions, hashed API tokens, hashed OAuth clients/codes/tokens/grants, audit events, and usage events in Supabase Postgres, and prototype HTML in a private Supabase Storage bucket. Operational and OAuth tables (`showspace_prototype_versions`, `showspace_audit_log`, `showspace_usage_events`, `showspace_oauth_clients`, `showspace_oauth_grants`, `showspace_oauth_codes`, `showspace_oauth_tokens`) are server-only with RLS enabled and no `anon`/`authenticated` grants. `/p/:id` serves active, unexpired prototypes according to `visibility` and the viewer's session.
+ShowSpace stores prototype metadata, versions, hashed API tokens, hashed OAuth clients/codes/tokens/grants, audit events, and usage events in Supabase Postgres, and prototype HTML in a private Supabase Storage bucket. Prototype reads and writes go through the ShowSpace API, which enforces visibility, ownership, expiration, and revocation server-side. Operational and OAuth tables (`showspace_prototype_versions`, `showspace_audit_log`, `showspace_usage_events`, `showspace_oauth_clients`, `showspace_oauth_grants`, `showspace_oauth_codes`, `showspace_oauth_tokens`) are server-only with RLS enabled and no `anon`/`authenticated` grants; the hardening migration also revokes direct `anon`/`authenticated` access to `showspace_prototypes` and removes the old PostgREST read policies, so the public anon key cannot bypass `/p/:id` access rules. `/p/:id` serves active, unexpired prototypes according to `visibility` and the viewer's session.
 
 ### Prepare a Supabase project
 
@@ -126,8 +127,29 @@ Use a **separate Supabase project for ShowSpace**. Do not reuse another product'
 2. `supabase/migrations/20261223120000_add_visibility_and_rls.sql`
 3. `supabase/migrations/20261223150000_storage_versions_ops.sql` — adds Storage/version/quota columns, operational tables, and creates the private `showspace-prototypes` bucket (2 MB per object, `text/html`).
 4. `supabase/migrations/20261224000000_mcp_oauth.sql` — adds the OAuth client, grant, code, and token tables (hashed at rest, server-only) and extends the audit actor type with `oauth`.
+5. `supabase/migrations/20261224010000_production_hardening.sql` — revokes direct `anon`/`authenticated` PostgREST access to prototype rows and drops the old read policies (all reads now go through the ShowSpace API); adds OAuth cleanup indexes.
 
-Create or invite the owner account in Supabase Auth (email magic links) and copy the user's UUID from the Auth user list. In Supabase Auth URL configuration, set the Site URL to the hosted origin and add redirect URLs for the hosted site (for example `https://showspace-two.vercel.app/**`) and, if desired, `http://localhost:4173/**`. Enable the Email provider for magic links and keep anonymous sign-ins off.
+Set the Supabase Auth URL configuration for production:
+
+- **Site URL:** the hosted HTTPS origin, for example `https://showspace-two.vercel.app`.
+- **Redirect URLs:** the hosted origin plus its email callback paths (for example `https://showspace-two.vercel.app/**`), and `http://localhost:4173/**` only if you use local mode.
+- **Email provider:** enabled for magic links; anonymous sign-ins off.
+- **Custom SMTP:** configure a custom SMTP server with a verified sender domain before inviting other users. Supabase's built-in email sender is for testing, has very low rate limits, and is not suitable for production sign-in delivery.
+
+Create or invite the owner account and copy the user's UUID from the Auth user list if you need the token CLI fallback. Then decide whether ShowSpace is open to anyone or invite-only:
+
+- **Open signup (default):** anyone who can receive email can create a ShowSpace account with a magic link. In that mode **`workspace` visibility means any signed-in ShowSpace user globally**, not a private team, so treat `workspace` as "anyone with an account" and use `private` or explicit `public_link` when that is not intended.
+- **Invite-only:** disable new user sign-ups in Supabase Auth (Authentication settings / Email provider) and invite or create accounts yourself. Existing users can still sign in with magic links.
+
+### Before other users sign in (production checklist)
+
+1. **Rotate the Supabase secret key** if it was ever placed in `.env.example` or shared outside the server environment. Revoke the old key in Supabase, update `SUPABASE_SECRET_KEY` in Vercel Production and Preview, and redeploy. Confirm `https://showspace-two.vercel.app/api/health` still reports `storageConfigured: true`.
+2. **Apply all five migrations above** in order, including `20261224010000_production_hardening.sql`, in the ShowSpace Supabase project.
+3. **Configure custom SMTP** and verify the sender domain so magic-link emails deliver reliably.
+4. **Set Auth Site URL and Redirect URLs** to the hosted HTTPS origin; enable Email auth; keep anonymous sign-ins off.
+5. **Choose open signup or invite-only** and communicate the `workspace` visibility meaning to users.
+6. **Set Vercel environment variables** for Production and Preview: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SECRET_KEY`, `SHOWSPACE_PUBLIC_URL`, `CRON_SECRET`. Optional overrides: `SHOWSPACE_MAX_PROTOTYPES`, `SHOWSPACE_STORAGE_QUOTA_BYTES`, `SHOWSPACE_RATE_LIMIT_WRITES`, `SHOWSPACE_OAUTH_REGISTRATIONS_PER_HOUR`.
+7. **Redeploy** the branch containing the hardening migration, then verify with a second (non-owner) account: sign in, confirm a private prototype is not visible/openable, share a `workspace` prototype and confirm it appears under **Shared with me**, connect Codex with OAuth, publish/update/revoke, and confirm the signed-out private `/p/:id` link returns the friendly not-found view.
 
 Set these server environment variables in the Vercel project for Preview and Production (see `.env.example`):
 
@@ -136,7 +158,7 @@ Set these server environment variables in the Vercel project for Preview and Pro
 - `SUPABASE_SECRET_KEY` — the server-only `sb_secret_…` key. Never add it to HTML, browser JavaScript, Codex config, or a shared prototype. The legacy `SUPABASE_SERVICE_ROLE_KEY` name is also accepted for older JWT-style keys.
 - `SHOWSPACE_PUBLIC_URL` — optional production HTTPS origin. Used for review links and for OAuth issuer/endpoint/resource metadata; when unset, metadata falls back to the deployment request host.
 - `CRON_SECRET` — a long random bearer secret for `/api/cleanup` and the Vercel cron in `vercel.json`. If unset, `/api/cleanup` returns 503.
-- Optional overrides: `SHOWSPACE_MAX_PROTOTYPES`, `SHOWSPACE_STORAGE_QUOTA_BYTES`, `SHOWSPACE_RATE_LIMIT_WRITES`.
+- Optional overrides: `SHOWSPACE_MAX_PROTOTYPES`, `SHOWSPACE_STORAGE_QUOTA_BYTES`, `SHOWSPACE_RATE_LIMIT_WRITES`, `SHOWSPACE_OAUTH_REGISTRATIONS_PER_HOUR` (global OAuth client registrations per hour, default 120).
 
 Connect the repository to Vercel with the project root at the repository root. The static site is served from the root, API functions are under `api/`, and `/mcp` is rewritten to `/api/mcp`. Keep Production tracking `main`; feature branches get Preview deployments. `vercel.json` also schedules `GET /api/cleanup` daily at 03:00 UTC.
 
@@ -169,7 +191,7 @@ The script is idempotent for rows already migrated and prints each migrated prot
 ### Operations
 
 - `GET /api/health` — returns `{ ok, name, version, storageConfigured, authConfigured, time }` without secrets.
-- `GET /api/cleanup` (or `POST`) with `Authorization: Bearer <CRON_SECRET>` — purges revoked and expired prototypes with their Storage objects and version rows, deletes orphaned Storage objects not referenced by any active prototype/version, removes rate-limit usage events older than 24 hours, and deletes expired/stale OAuth codes, tokens, and grants. Vercel Cron invokes it with the `CRON_SECRET` bearer token.
+- `GET /api/cleanup` (or `POST`) with `Authorization: Bearer <CRON_SECRET>` — purges revoked and expired prototypes with their Storage objects and version rows, deletes orphaned Storage objects not referenced by any active prototype/version, removes rate-limit usage events older than 24 hours, and deletes expired/stale OAuth codes, tokens, and grants. It also removes unused OAuth clients older than 7 days that are not referenced by any grant or code (up to 1,000 per run). Vercel Cron invokes it with the `CRON_SECRET` bearer token.
 - Audit events for `publish`, `update`, `revoke`, `token.create`, and `token.revoke` are written to `showspace_audit_log` with owner, actor type (`session`/`token`/`oauth`/`system`), actor id (the OAuth grant id for OAuth actors), prototype id, and metadata (OAuth events include `via: "oauth"`, `grantId`, `clientId`, and scope/resource where relevant).
 - API and MCP routes emit single-line structured JSON warning/error logs to stderr with status, code, and path/tool only; headers, tokens, request bodies, and prototype HTML are never logged.
 
@@ -196,8 +218,8 @@ The script is idempotent for rows already migrated and prints each migrated prot
 - `mcp-server.mjs` — optional stdio MCP bridge over the REST API.
 - `app.js` — magic-link PKCE sign-in, session refresh, OAuth consent gate with pending-request resume after magic-link sign-in, lazy real gallery previews, uploads, OAuth-first Connect dialog / token manager, publishing with visibility/expiry, review dialog, and keyboard/focus handling.
 - `index.html` / `styles.css` — ShowSpace workspace shell, sign-in gate, OAuth consent gate, gallery grid, review dialog, sharing options, OAuth-first Connect dialog with Advanced token fallback, and sharing sheet.
-- `tests/` — `node --test` coverage for hosted `/mcp`, OAuth discovery/registration/consent/PKCE/refresh/revocation/cleanup, auth/visibility/expiry, tokens, quotas/rate limits, versions/updates, pagination, cleanup, validation, secret guard, local API, local `/mcp`, and stdio (`npm test` runs the secret guard plus 43 tests).
-- `supabase/migrations/` — RLS-protected schema, visibility migration, Storage/version/operations migration, and MCP OAuth migration.
+- `tests/` — `node --test` coverage for hosted `/mcp`, OAuth discovery/registration/consent/PKCE/refresh/revocation/cleanup (including the DCR hourly cap and stale-client cleanup), auth/visibility/expiry, tokens, quotas/rate limits (including retained Storage versions), versions/updates, pagination, cleanup, validation, secret guard, local API, local `/mcp`, and stdio (`npm test` runs the secret guard plus 45 tests).
+- `supabase/migrations/` — RLS-protected schema, visibility migration, Storage/version/operations migration, MCP OAuth migration, and production hardening migration (revokes direct prototype access + adds OAuth indexes).
 - `scripts/check-secrets.mjs` — pretest/CI secret guard for tracked files.
 - `scripts/create-api-token.mjs` — CLI fallback for minting a personal MCP token.
 - `scripts/migrate-html-to-storage.mjs` — one-time migration of legacy inline-HTML rows into Storage.
@@ -212,7 +234,7 @@ Run all checks locally:
 
     npm test
 
-`pretest` runs `scripts/check-secrets.mjs`, which fails if a tracked/untracked non-ignored file contains a real-looking `sb_secret_…` or `ss_live_…` literal (placeholders and docs are allowed). The test suite uses an in-memory mock of Supabase REST/Auth/Storage, so no live credentials are needed; OAuth coverage includes protected-resource/authorization-server metadata, CORS, DCR/CIMD validation, session-only consent, PKCE code exchange, refresh rotation and reuse rejection, OAuth MCP scoping/audit, token-manager revocation, and cleanup. GitHub Actions runs the same command on Node 20 for every push and pull request.
+`pretest` runs `scripts/check-secrets.mjs`, which fails if a tracked/untracked non-ignored file contains a real-looking `sb_secret_…` or `ss_live_…` literal (placeholders and docs are allowed). The test suite uses an in-memory mock of Supabase REST/Auth/Storage, so no live credentials are needed; OAuth coverage includes protected-resource/authorization-server metadata, CORS, DCR/CIMD validation, the global hourly DCR cap, session-only consent, PKCE code exchange, refresh rotation and reuse rejection, OAuth MCP scoping/audit, token-manager revocation, and cleanup of expired/stale rows plus unused clients. GitHub Actions runs the same command on Node 20 for every push and pull request.
 
 ## Bundled prototype
 

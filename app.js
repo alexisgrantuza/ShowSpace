@@ -178,6 +178,47 @@
     return headers;
   }
 
+  function authErrorMessage(rawMessage, errorCode, fallback) {
+    const text = String(rawMessage || "").trim();
+    const lower = text.toLowerCase();
+    const code = String(errorCode || "").toLowerCase();
+    if (
+      code === "email_address_invalid"
+      || lower.includes("unable to validate email")
+      || lower.includes("invalid email")
+    ) {
+      return "Enter a valid email address.";
+    }
+    if (
+      code === "otp_expired"
+      || lower.includes("expired")
+      || (lower.includes("invalid") && (
+        lower.includes("link") || lower.includes("otp") || lower.includes("code") || lower.includes("token")
+      ))
+    ) {
+      return "That sign-in link is invalid or has expired. Request a new link and open it in this browser.";
+    }
+    if (
+      code.includes("rate_limit")
+      || lower.includes("rate limit")
+      || lower.includes("too many")
+      || lower.includes("security purposes")
+    ) {
+      return "Too many sign-in emails were requested. Wait a few minutes and try again.";
+    }
+    if (
+      code === "signup_disabled"
+      || lower.includes("signups not allowed")
+      || (lower.includes("signup") && lower.includes("disabled"))
+    ) {
+      return "ShowSpace is not accepting new sign-ups right now. Ask the owner for an invitation.";
+    }
+    if (lower.includes("failed to fetch") || lower.includes("networkerror") || lower.includes("load failed")) {
+      return "Could not reach ShowSpace sign-in. Check your connection and try again.";
+    }
+    return text || fallback;
+  }
+
   async function sendMagicLink(email) {
     if (!config.authEnabled) throw new Error("ShowSpace sign-in is not configured.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -217,28 +258,54 @@
     );
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(
-        payload.error_description || payload.msg || payload.error || "Could not send the sign-in link."
-      );
+      throw new Error(authErrorMessage(
+        payload.error_description || payload.msg || payload.error,
+        payload.error_code || payload.code,
+        "Could not send the sign-in link. Try again in a moment."
+      ));
     }
   }
 
   async function completeAuthCallback() {
     const params = new URLSearchParams(location.search);
+    const isShareHash = location.hash.startsWith("#showspace=");
+    const hashParams = new URLSearchParams(isShareHash || !location.hash.startsWith("#") ? "" : location.hash.slice(1));
     const code = params.get("code");
-    const authError = params.get("error_description") || params.get("error");
-    if (!code && !authError) return;
+    const authError =
+      params.get("error_description") || params.get("error")
+      || hashParams.get("error_description") || hashParams.get("error");
+    const errorCode = params.get("error_code") || hashParams.get("error_code") || "";
+    if (!code && !authError && !errorCode) return;
     const cleanUrl = () => {
       params.delete("code");
       params.delete("error");
+      params.delete("error_code");
       params.delete("error_description");
+      params.delete("type");
       params.delete("state");
       const query = params.toString();
-      history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + location.hash);
+      let hash = location.hash;
+      if (
+        !isShareHash
+        && (hashParams.has("error") || hashParams.has("error_code") || hashParams.has("error_description"))
+      ) {
+        hashParams.delete("error");
+        hashParams.delete("error_code");
+        hashParams.delete("error_description");
+        hashParams.delete("type");
+        hashParams.delete("state");
+        const rest = hashParams.toString();
+        hash = rest ? "#" + rest : "";
+      }
+      history.replaceState(null, "", location.pathname + (query ? "?" + query : "") + hash);
     };
-    if (authError) {
+    if (authError || (!code && errorCode)) {
       cleanUrl();
-      throw new Error(authError);
+      throw new Error(authErrorMessage(
+        authError || "Sign-in link failed.",
+        errorCode,
+        "That sign-in link is invalid or has expired. Request a new link and open it in this browser."
+      ));
     }
     let verifier = "";
     try {
@@ -262,9 +329,11 @@
     const payload = await response.json().catch(() => ({}));
     cleanUrl();
     if (!response.ok || !payload.access_token) {
-      throw new Error(
-        payload.error_description || payload.msg || payload.error || "That sign-in link is invalid or has expired."
-      );
+      throw new Error(authErrorMessage(
+        payload.error_description || payload.msg || payload.error,
+        payload.error_code || payload.code,
+        "That sign-in link is invalid or has expired. Request a new link and open it in this browser."
+      ));
     }
     saveSession(payload);
   }
@@ -436,7 +505,7 @@
       $("#empty-title").textContent = hasQuery ? "Nothing matches that search" : "No prototypes here yet";
       $("#empty-copy").textContent = hasQuery
         ? "Try a different word, or clear the search to see everything in this workspace."
-        : "Upload a self-contained HTML file and it will appear here, ready to preview and share.";
+        : "Connect Codex to publish a prototype, or upload a self-contained HTML file. New prototypes appear here, ready to preview and share.";
       $("#empty-reset").textContent = hasQuery ? "Clear search" : "Upload prototype";
     }
   }
@@ -695,7 +764,6 @@
     current = { name, html, plate: plate || null, published: isPublished, meta };
     modalTitle.textContent = name;
     preview.srcdoc = html;
-    shareBtn.hidden = isPublished;
     openTabBtn.hidden = isPublished;
     $("#close").hidden = isPublished;
 
@@ -703,6 +771,10 @@
     const visibility = meta.visibility || (plate && plate.dataset.visibility) || "private";
     const expiresAt = meta.expiresAt || (plate && plate.dataset.expiresAt) || "";
     const hasLink = Boolean(isPublished || existing || (plate && plate.dataset.prototypeId));
+    const sharedViewer = Boolean(plate && plate.dataset.owner === "shared");
+    // Published/stored/shared prototypes already have a review link; only
+    // local drafts that have not been published yet show the publish button.
+    shareBtn.hidden = hasLink || sharedViewer;
     shareOpts.hidden = hasLink;
     linkInput.value = isPublished ? location.href : (existing || "");
     if (!hasLink) {
@@ -711,7 +783,11 @@
     }
     updateAccessFacts(visibility);
 
-    if (isPublished) {
+    if (sharedViewer) {
+      statusEl.textContent =
+        "Shared with you by another ShowSpace user. " + visibilityDescription(visibility) +
+        (expiresAt ? " Link expires " + formatDate(expiresAt) + "." : "");
+    } else if (isPublished) {
       statusEl.textContent =
         visibilityDescription(visibility) + (expiresAt ? " Link expires " + formatDate(expiresAt) + "." : "");
     } else if (existing) {
@@ -774,6 +850,7 @@
     if (current.plate && current.plate.dataset.link) {
       linkInput.value = current.plate.dataset.link;
       const visibility = current.meta?.visibility || current.plate.dataset.visibility || "private";
+      shareBtn.hidden = true;
       statusEl.textContent = "Published as " + visibilityLabel(visibility).toLowerCase() + ". Copy the review link to send it.";
       return;
     }
@@ -800,6 +877,7 @@
         current.plate.dataset.remote = "true";
       }
       markShared(current.plate, saved.reviewUrl, savedVisibility, savedExpiry);
+      shareBtn.hidden = true;
       shareOpts.hidden = true;
       updateAccessFacts(savedVisibility);
       statusEl.textContent =

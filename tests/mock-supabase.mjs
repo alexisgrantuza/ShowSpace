@@ -43,6 +43,16 @@ function matchesFilter(row, key, value) {
       return present && String(actual) > target;
     case "gte":
       return present && String(actual) >= target;
+    case "in": {
+      if (!target.startsWith("(") || !target.endsWith(")")) {
+        throw new Error(`Unsupported filter in mock Supabase: ${key}=${value}`);
+      }
+      const values = target
+        .slice(1, -1)
+        .split(",")
+        .map((item) => item.trim().replace(/^"|"$/g, ""));
+      return present && values.includes(String(actual));
+    }
     default:
       throw new Error(`Unsupported filter in mock Supabase: ${key}=${value}`);
   }
