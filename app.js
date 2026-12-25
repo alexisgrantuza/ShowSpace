@@ -43,7 +43,13 @@
   const factAccess = $("#fact-access");
   const authGate = $("#auth-gate");
   const authForm = $("#auth-form");
+  const authTitle = $("#auth-title");
   const authEmail = $("#auth-email");
+  const authPassword = $("#auth-password");
+  const authPasswordConfirm = $("#auth-password-confirm");
+  const authConfirm = $("#auth-confirm");
+  const authTabs = $$(".auth-tab");
+  const authSubmit = $("#auth-submit");
   const authStatus = $("#auth-status");
   const oauthGate = $("#oauth-gate");
   const oauthTitle = $("#oauth-title");
@@ -67,6 +73,9 @@
   const PKCE_KEY = "showspacePkceVerifier";
   const OAUTH_PENDING_KEY = "showspaceOauthPending";
   const OAUTH_PENDING_TTL_MS = 15 * 60 * 1000;
+  const AUTH_MIN_PASSWORD_LENGTH = 8;
+  const AUTH_CONFIRM_OFF_MESSAGE =
+    "Open sign-up isn't finished: Supabase Auth still requires email confirmation. Ask the ShowSpace admin to turn off Confirm email in the Email provider settings.";
 
   const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -77,6 +86,7 @@
   let toastTimer;
   let config = { supabaseUrl: "", supabaseAnonKey: "", authEnabled: false };
   let session = null;
+  let authMode = "signin";
   let refreshPromise = null;
   const previewCache = new Map(); // `${id}:${version}` -> html
 
@@ -199,19 +209,53 @@
       return "That sign-in link is invalid or has expired. Request a new link and open it in this browser.";
     }
     if (
+      code === "invalid_credentials"
+      || code === "invalid_grant"
+      || lower.includes("invalid login credentials")
+      || lower.includes("invalid credentials")
+    ) {
+      return "Incorrect email or password. If you don't have an account, choose Create account.";
+    }
+    if (code === "email_not_confirmed" || lower.includes("email not confirmed")) {
+      return "This account still needs email confirmation. Ask the ShowSpace admin to confirm it, or turn off Confirm email in Supabase Auth.";
+    }
+    if (
+      code === "user_already_exists"
+      || code === "email_exists"
+      || lower.includes("already registered")
+      || lower.includes("already been registered")
+      || lower.includes("already exists")
+    ) {
+      return "An account with this email already exists. Try signing in instead.";
+    }
+    if (
+      code === "weak_password"
+      || lower.includes("password should be")
+      || lower.includes("password is too short")
+      || lower.includes("weak password")
+    ) {
+      return "Use a password with at least " + AUTH_MIN_PASSWORD_LENGTH + " characters.";
+    }
+    if (lower.includes("confirmation email") || lower.includes("error sending")) {
+      return AUTH_CONFIRM_OFF_MESSAGE;
+    }
+    if (
       code.includes("rate_limit")
       || lower.includes("rate limit")
       || lower.includes("too many")
       || lower.includes("security purposes")
     ) {
-      return "Too many sign-in emails were requested. Wait a few minutes and try again.";
+      return "Too many attempts. Wait a few minutes and try again.";
     }
     if (
       code === "signup_disabled"
       || lower.includes("signups not allowed")
       || (lower.includes("signup") && lower.includes("disabled"))
     ) {
-      return "ShowSpace is not accepting new sign-ups right now. Ask the owner for an invitation.";
+      return "ShowSpace is not accepting new sign-ups right now. Sign in with an existing account or ask the owner for access.";
+    }
+    if (code === "captcha_failed" || lower.includes("captcha")) {
+      return "Complete the verification challenge and try again.";
     }
     if (lower.includes("failed to fetch") || lower.includes("networkerror") || lower.includes("load failed")) {
       return "Could not reach ShowSpace sign-in. Check your connection and try again.";
@@ -219,51 +263,62 @@
     return text || fallback;
   }
 
-  async function sendMagicLink(email) {
-    if (!config.authEnabled) throw new Error("ShowSpace sign-in is not configured.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      throw new Error("Enter a valid email address.");
-    }
-    if (!window.crypto || !window.crypto.subtle) {
-      throw new Error("This browser cannot create a secure sign-in link.");
-    }
-    const verifier = toUrlSafe(window.crypto.getRandomValues(new Uint8Array(48)));
-    const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-    const challenge = toUrlSafe(new Uint8Array(digest));
+  async function authRequest(path, body) {
+    let response;
     try {
-      localStorage.setItem(PKCE_KEY, verifier);
-    } catch {
-      throw new Error("This browser could not store the sign-in request.");
-    }
-    // During OAuth consent, return to the site root so the pending
-    // /oauth/authorize request can be restored after the magic-link callback.
-    const oauthFlow = isOAuthFlowPending();
-    if (!oauthFlow) clearOAuthPending();
-    const redirectTo = location.origin + (oauthFlow ? "/" : location.pathname);
-    const response = await fetch(
-      config.supabaseUrl + "/auth/v1/otp?redirect_to=" + encodeURIComponent(redirectTo),
-      {
+      response = await fetch(config.supabaseUrl + path, {
         method: "POST",
         headers: {
           apikey: config.supabaseAnonKey,
           "content-type": "application/json"
         },
-        body: JSON.stringify({
-          email,
-          create_user: true,
-          code_challenge: challenge,
-          code_challenge_method: "s256"
-        })
-      }
-    );
+        body: JSON.stringify(body)
+      });
+    } catch {
+      throw new Error("Could not reach ShowSpace sign-in. Check your connection and try again.");
+    }
     const payload = await response.json().catch(() => ({}));
+    return { response, payload };
+  }
+
+  async function createAccount(email, password) {
+    if (!config.authEnabled) throw new Error("ShowSpace sign-in is not configured.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error("Enter a valid email address.");
+    }
+    if (password.length < AUTH_MIN_PASSWORD_LENGTH) {
+      throw new Error("Use a password with at least " + AUTH_MIN_PASSWORD_LENGTH + " characters.");
+    }
+    const { response, payload } = await authRequest("/auth/v1/signup", { email, password });
     if (!response.ok) {
       throw new Error(authErrorMessage(
-        payload.error_description || payload.msg || payload.error,
+        payload.error_description || payload.msg || payload.error || payload.message,
         payload.error_code || payload.code,
-        "Could not send the sign-in link. Try again in a moment."
+        "Could not create your account. Try again in a moment."
       ));
     }
+    const sessionPayload = payload.access_token ? payload : payload.session;
+    if (!sessionPayload || !sessionPayload.access_token) {
+      throw new Error(AUTH_CONFIRM_OFF_MESSAGE);
+    }
+    saveSession(sessionPayload);
+  }
+
+  async function signInWithPassword(email, password) {
+    if (!config.authEnabled) throw new Error("ShowSpace sign-in is not configured.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error("Enter a valid email address.");
+    }
+    if (!password) throw new Error("Enter your password.");
+    const { response, payload } = await authRequest("/auth/v1/token?grant_type=password", { email, password });
+    if (!response.ok || !payload.access_token) {
+      throw new Error(authErrorMessage(
+        payload.error_description || payload.msg || payload.error || payload.message,
+        payload.error_code || payload.code,
+        "Could not sign in. Check your email and password and try again."
+      ));
+    }
+    saveSession(payload);
   }
 
   async function completeAuthCallback() {
@@ -615,7 +670,7 @@
 
   function visibilityDescription(visibility) {
     if (visibility === "public_link") return "Anyone with the review link can open it.";
-    if (visibility === "workspace") return "Any signed-in ShowSpace user can open the review link.";
+    if (visibility === "workspace") return "Any signed-in ShowSpace account can open the review link (open sign-up means anyone can create an account).";
     return "Private to your ShowSpace account. Only you can open this link.";
   }
 
@@ -1519,7 +1574,7 @@
   expiresInput.addEventListener("change", shareOptionsStatus);
 
   /* ----------------------------------------------------------
-     Supabase Auth (magic link + PKCE) and hosted workspace gate
+     Supabase Auth (email + password) and hosted workspace gate
      ---------------------------------------------------------- */
 
   function isOAuthAuthorizePath() {
@@ -1551,7 +1606,7 @@
     try {
       localStorage.setItem(OAUTH_PENDING_KEY, JSON.stringify({ search, createdAt: Date.now() }));
     } catch {
-      // Consent still works in the current page; only the magic-link resume is lost.
+      // Consent still works in the current page; recovery from other pages is lost.
     }
   }
 
@@ -1561,10 +1616,6 @@
     } catch {
       // Ignore storage failures.
     }
-  }
-
-  function isOAuthFlowPending() {
-    return isOAuthAuthorizePath() && Boolean(readOAuthPending());
   }
 
   function showOAuthGate() {
@@ -1678,21 +1729,84 @@
   oauthAllow.addEventListener("click", () => submitOAuthDecision("allow"));
   oauthDeny.addEventListener("click", () => submitOAuthDecision("deny"));
 
-  function showAuthGate(message) {
+  const AUTH_MODE_COPY = {
+    signin: {
+      title: "Sign in to ShowSpace",
+      submit: "Sign in",
+      status: "Use your email and password to sign in.",
+      placeholder: "Your password",
+      autocomplete: "current-password"
+    },
+    signup: {
+      title: "Create your ShowSpace account",
+      submit: "Create account",
+      status: "Choose a password with at least " + AUTH_MIN_PASSWORD_LENGTH
+        + " characters. You'll be signed in right away — no email link needed.",
+      placeholder: "At least " + AUTH_MIN_PASSWORD_LENGTH + " characters",
+      autocomplete: "new-password"
+    }
+  };
+
+  function setAuthMode(mode, keepStatus = false) {
+    authMode = mode === "signup" ? "signup" : "signin";
+    const signup = authMode === "signup";
+    const copy = AUTH_MODE_COPY[authMode];
+    authTabs.forEach((tab) => {
+      const active = tab.dataset.authMode === authMode;
+      tab.classList.toggle("on", active);
+      tab.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    authTitle.textContent = copy.title;
+    authSubmit.textContent = copy.submit;
+    authPassword.placeholder = copy.placeholder;
+    authPassword.autocomplete = copy.autocomplete;
+    if (signup) authPassword.setAttribute("minlength", String(AUTH_MIN_PASSWORD_LENGTH));
+    else authPassword.removeAttribute("minlength");
+    authConfirm.hidden = !signup;
+    authPasswordConfirm.disabled = !signup;
+    authPasswordConfirm.required = signup;
+    if (!signup) authPasswordConfirm.value = "";
+    authStatus.classList.remove("error");
+    if (!keepStatus) authStatus.textContent = copy.status;
+  }
+
+  authTabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      authPassword.value = "";
+      authPasswordConfirm.value = "";
+      setAuthMode(tab.dataset.authMode);
+    });
+  });
+
+  function showAuthGate(message, isError = false) {
     hideOAuthGate();
     app.classList.add("auth-locked");
     authGate.classList.add("on");
-    if (message) {
-      authStatus.textContent = message;
-    } else if (!authStatus.textContent) {
-      authStatus.textContent = "Enter your email and we'll send a one-time sign-in link.";
-    }
+    authStatus.classList.toggle("error", Boolean(isError && message));
+    authStatus.textContent = message || AUTH_MODE_COPY[authMode].status;
     if (authEmail && typeof authEmail.focus === "function") authEmail.focus();
   }
 
   function hideAuthGate() {
     app.classList.remove("auth-locked");
     authGate.classList.remove("on");
+  }
+
+  async function continueAfterSignIn() {
+    if (isOAuthAuthorizePath()) {
+      await startOAuthAuthorize();
+      return;
+    }
+    const routeMatch = location.pathname.match(/^\/p\/([0-9a-f-]{36})\/?$/i);
+    if (routeMatch) {
+      try {
+        await openPublishedRoute(routeMatch[1]);
+        return;
+      } catch (error) {
+        say(error.message || "Could not open this prototype.");
+      }
+    }
+    await loadGallery();
   }
 
   function updateUserUI() {
@@ -1710,20 +1824,52 @@
     }
   }
 
+  setAuthMode("signin");
+
   authForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const email = authEmail.value.trim();
-    const submit = $("#auth-submit");
-    authStatus.textContent = "Sending sign-in link…";
-    submit.disabled = true;
+    const password = authPassword.value;
+    const signup = authMode === "signup";
+    const fail = (message, field) => {
+      authStatus.classList.add("error");
+      authStatus.textContent = message;
+      if (field && typeof field.focus === "function") field.focus();
+    };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      fail("Enter a valid email address.", authEmail);
+      return;
+    }
+    if (signup) {
+      if (password.length < AUTH_MIN_PASSWORD_LENGTH) {
+        fail("Use a password with at least " + AUTH_MIN_PASSWORD_LENGTH + " characters.", authPassword);
+        return;
+      }
+      if (password !== authPasswordConfirm.value) {
+        fail("Passwords do not match.", authPasswordConfirm);
+        return;
+      }
+    } else if (!password) {
+      fail("Enter your password.", authPassword);
+      return;
+    }
+    authStatus.classList.remove("error");
+    authStatus.textContent = signup ? "Creating your account…" : "Signing in…";
+    authSubmit.disabled = true;
     try {
-      await sendMagicLink(email);
-      authStatus.textContent =
-        "Check " + email + " for your sign-in link. Open it in this browser to finish signing in.";
+      if (signup) await createAccount(email, password);
+      else await signInWithPassword(email, password);
+      authPassword.value = "";
+      authPasswordConfirm.value = "";
+      hideAuthGate();
+      updateUserUI();
+      await continueAfterSignIn();
+      authSubmit.disabled = false;
     } catch (error) {
-      authStatus.textContent = error.message || "Could not send the sign-in link.";
-    } finally {
-      submit.disabled = false;
+      authStatus.classList.add("error");
+      authStatus.textContent = error.message
+        || (signup ? "Could not create your account." : "Could not sign in.");
+      authSubmit.disabled = false;
     }
   });
 
@@ -1736,7 +1882,10 @@
     updateCounts();
     applyFilter();
     updateUserUI();
-    showAuthGate("Signed out. Use a magic link to sign in again.");
+    setAuthMode("signin");
+    authPassword.value = "";
+    authPasswordConfirm.value = "";
+    showAuthGate("Signed out. Sign in with your email and password.");
   });
 
   /* ----------------------------------------------------------
@@ -1761,21 +1910,20 @@
   async function boot() {
     await loadConfig();
     const hadAuthCode = config.authEnabled && new URLSearchParams(location.search).has("code");
-    let authCallbackFailed = false;
+    let bootAuthError = "";
     if (config.authEnabled) {
       session = loadStoredSession();
       try {
         await completeAuthCallback();
       } catch (error) {
-        authCallbackFailed = true;
-        authStatus.textContent = error.message || "Sign-in failed. Request a new link.";
+        bootAuthError = error.message || "Sign-in failed. Try again.";
       }
       session = await refreshSession();
     }
     updateUserUI();
 
     // OAuth consent: signed-out visitors get the normal sign-in gate first;
-    // the pending /oauth/authorize query survives the magic-link round trip.
+    // the pending /oauth/authorize query is kept until sign-in finishes.
     let onOAuthRoute = isOAuthAuthorizePath();
     if (onOAuthRoute) {
       saveOAuthPending(location.search);
@@ -1788,7 +1936,7 @@
     }
     if (onOAuthRoute) {
       if (config.authEnabled && !session) {
-        showAuthGate(authCallbackFailed ? undefined : "Sign in to ShowSpace to authorize this MCP client.");
+        showAuthGate(bootAuthError || "Sign in to ShowSpace to authorize this MCP client.", Boolean(bootAuthError));
         return;
       }
       await startOAuthAuthorize();
@@ -1802,7 +1950,10 @@
         return;
       } catch (error) {
         if (config.authEnabled && !session) {
-          showAuthGate("Sign in to open this prototype. Private and workspace links require a ShowSpace account, or ask the owner for a public link.");
+          showAuthGate(
+            bootAuthError || "Sign in to open this prototype. Private and workspace links require a ShowSpace account, or ask the owner for a public link.",
+            Boolean(bootAuthError)
+          );
           return;
         }
         say(error.message || "Could not open this prototype.");
@@ -1815,7 +1966,7 @@
     }
 
     if (config.authEnabled && !session) {
-      showAuthGate();
+      showAuthGate(bootAuthError, Boolean(bootAuthError));
       return;
     }
 

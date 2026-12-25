@@ -2,7 +2,7 @@
 
 A standalone prototype review space. Connect Codex through MCP, publish a self-contained HTML prototype from the current project, and review it in ShowSpace with explicit visibility controls.
 
-The hosted model is the default: a user signs in to ShowSpace with an email magic link, adds the ShowSpace MCP **Server URL** in Codex with **Authentication: OAuth**, approves access in the browser, and asks Codex to publish a prototype. No personal token needs to be copied for the normal path; personal API tokens remain an **Advanced** fallback. New prototypes are private until their owner shares them.
+The hosted model is the default: a user creates a ShowSpace account or signs in with email and password (open sign-up, with no email link or SMTP sender required), adds the ShowSpace MCP **Server URL** in Codex with **Authentication: OAuth**, approves access in the browser, and asks Codex to publish a prototype. No personal token needs to be copied for the normal path; personal API tokens remain an **Advanced** fallback. New prototypes are private until their owner shares them.
 
 The bundled `prototypes/contact-company-details.html` is a real Moonbreak mobile design-review prototype (Contact / Company, Centered / Compact, Current vs Prototype, Full page) built in Codex as a self-contained single-file HTML page. It is not preloaded into the gallery.
 
@@ -10,7 +10,7 @@ The bundled `prototypes/contact-company-details.html` is a real Moonbreak mobile
 
 Hosted ShowSpace is deployed at `https://showspace-two.vercel.app`. Codex talks to the remote MCP endpoint at `/mcp` over Streamable HTTP; no local script or `npm install` is needed for the hosted path.
 
-1. Sign in to ShowSpace with your email magic link and open **Connect Codex**.
+1. Sign in to ShowSpace with your email and password (or choose **Create account**) and open **Connect Codex**.
 2. In Codex, open settings and choose **Add custom MCP server**. Set the **Server URL** to `https://showspace-two.vercel.app/mcp` (use **Copy URL** in the Connect dialog) and keep **Authentication** set to **OAuth**.
 3. Codex opens a browser window on ShowSpace. Sign in if needed, check the client name and redirect URI, then choose **Allow access**. ShowSpace returns a one-time authorization code to Codex, which exchanges it (with PKCE) for a revocable MCP access token.
 4. Open the project you want Codex to prototype and ask it to create a self-contained HTML prototype and publish it to ShowSpace.
@@ -129,27 +129,38 @@ Use a **separate Supabase project for ShowSpace**. Do not reuse another product'
 4. `supabase/migrations/20261224000000_mcp_oauth.sql` — adds the OAuth client, grant, code, and token tables (hashed at rest, server-only) and extends the audit actor type with `oauth`.
 5. `supabase/migrations/20261224010000_production_hardening.sql` — revokes direct `anon`/`authenticated` PostgREST access to prototype rows and drops the old read policies (all reads now go through the ShowSpace API); adds OAuth cleanup indexes.
 
-Set the Supabase Auth URL configuration for production:
+Configure Supabase Auth for production:
 
 - **Site URL:** the hosted HTTPS origin, for example `https://showspace-two.vercel.app`.
-- **Redirect URLs:** the hosted origin plus its email callback paths (for example `https://showspace-two.vercel.app/**`), and `http://localhost:4173/**` only if you use local mode.
-- **Email provider:** enabled for magic links; anonymous sign-ins off.
-- **Custom SMTP:** configure a custom SMTP server with a verified sender domain before inviting other users. Supabase's built-in email sender is for testing, has very low rate limits, and is not suitable for production sign-in delivery.
+- **Redirect URLs:** the hosted origin plus its callback paths (for example `https://showspace-two.vercel.app/**`), and `http://localhost:4173/**` only if you use local mode. Password sign-in does not redirect, but keep these for future OAuth or email flows.
+- **Email provider:** enabled, with **Confirm email turned off**, and anonymous sign-ins off. With Confirm email off, Supabase creates the password account and returns a session immediately without sending any email, so **no custom SMTP server, sender domain, or Resend subscription is needed**. If Confirm email stays on, Supabase tries to send a confirmation message through its built-in sender and open sign-up for external users will not complete.
+- **Password sign-in:** new users choose their own password when they create an account (at least 8 characters in the ShowSpace form). Existing magic-link accounts have no password until one is set with `set-password` below.
 
-Create or invite the owner account and copy the user's UUID from the Auth user list if you need the token CLI fallback. Then decide whether ShowSpace is open to anyone or invite-only:
+Then decide whether ShowSpace is open to anyone or invite-only:
 
-- **Open signup (default):** anyone who can receive email can create a ShowSpace account with a magic link. In that mode **`workspace` visibility means any signed-in ShowSpace user globally**, not a private team, so treat `workspace` as "anyone with an account" and use `private` or explicit `public_link` when that is not intended.
-- **Invite-only:** disable new user sign-ups in Supabase Auth (Authentication settings / Email provider) and invite or create accounts yourself. Existing users can still sign in with magic links.
+- **Open signup (default):** anyone can create a ShowSpace account with an email and password. Email addresses are not verified in this mode. **`workspace` visibility means any signed-in ShowSpace account globally**, not a private team, so treat `workspace` as "anyone who can create an account" and use `private` or explicit `public_link` when that is not intended. Consider enabling Supabase CAPTCHA / bot protection if public sign-up attracts abuse.
+- **Invite-only:** turn off "Allow new users to sign up" in Supabase Auth (Authentication → Providers → Email). Existing password accounts can still sign in; create or invite accounts yourself or set their passwords.
+
+#### Set a password without email (owner / existing accounts)
+
+Existing magic-link accounts, including the owner, have no password. To set or reset one without sending email, run this from the repository root with the server environment variables in your local shell:
+
+    $env:SUPABASE_URL = "https://your-project-ref.supabase.co"
+    $env:SUPABASE_SECRET_KEY = "<server-only sb_secret_ key>"
+    npm run set-password -- owner@example.com
+
+The command prompts for the new password (or reads `SHOWSPACE_NEW_PASSWORD` for non-interactive use) and updates the Supabase Auth user directly through the admin API; no email is sent. Self-serve password reset is not available until an email sender is configured, so keep this command handy for forgotten passwords.
 
 ### Before other users sign in (production checklist)
 
 1. **Rotate the Supabase secret key** if it was ever placed in `.env.example` or shared outside the server environment. Revoke the old key in Supabase, update `SUPABASE_SECRET_KEY` in Vercel Production and Preview, and redeploy. Confirm `https://showspace-two.vercel.app/api/health` still reports `storageConfigured: true`.
 2. **Apply all five migrations above** in order, including `20261224010000_production_hardening.sql`, in the ShowSpace Supabase project.
-3. **Configure custom SMTP** and verify the sender domain so magic-link emails deliver reliably.
-4. **Set Auth Site URL and Redirect URLs** to the hosted HTTPS origin; enable Email auth; keep anonymous sign-ins off.
-5. **Choose open signup or invite-only** and communicate the `workspace` visibility meaning to users.
-6. **Set Vercel environment variables** for Production and Preview: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SECRET_KEY`, `SHOWSPACE_PUBLIC_URL`, `CRON_SECRET`. Optional overrides: `SHOWSPACE_MAX_PROTOTYPES`, `SHOWSPACE_STORAGE_QUOTA_BYTES`, `SHOWSPACE_RATE_LIMIT_WRITES`, `SHOWSPACE_OAUTH_REGISTRATIONS_PER_HOUR`.
-7. **Redeploy** the branch containing the hardening migration, then verify with a second (non-owner) account: sign in, confirm a private prototype is not visible/openable, share a `workspace` prototype and confirm it appears under **Shared with me**, connect Codex with OAuth, publish/update/revoke, and confirm the signed-out private `/p/:id` link returns the friendly not-found view.
+3. **Turn off Confirm email** in Supabase Auth → Providers → Email so open sign-up needs no email sender; keep Email enabled and anonymous sign-ins off. No custom SMTP or Resend is needed. (Site URL / Redirect URLs are still used by future OAuth/email flows.)
+4. **Set Auth Site URL and Redirect URLs** to the hosted HTTPS origin.
+5. **Set a password for the owner** (and any other existing magic-link accounts) with `npm run set-password -- <email>`.
+6. **Choose open signup or invite-only** and communicate the `workspace` visibility meaning (with open signup, any ShowSpace account can open workspace links).
+7. **Set Vercel environment variables** for Production and Preview: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SECRET_KEY`, `SHOWSPACE_PUBLIC_URL`, `CRON_SECRET`. Optional overrides: `SHOWSPACE_MAX_PROTOTYPES`, `SHOWSPACE_STORAGE_QUOTA_BYTES`, `SHOWSPACE_RATE_LIMIT_WRITES`, `SHOWSPACE_OAUTH_REGISTRATIONS_PER_HOUR`.
+8. **Redeploy** the branch containing the hardening migration, then verify with a second (non-owner) account: create an account with email/password and confirm the session starts immediately with no email sent, sign out and sign back in, confirm a private prototype is not visible/openable, share a `workspace` prototype and confirm it appears under **Shared with me**, connect Codex with OAuth, publish/update/revoke, and confirm the signed-out private `/p/:id` link returns the friendly not-found view.
 
 Set these server environment variables in the Vercel project for Preview and Production (see `.env.example`):
 
@@ -216,12 +227,13 @@ The script is idempotent for rows already migrated and prints each migrated prot
 - `lib/node-http-adapter.mjs` — Node request/response bridge for the web-standard MCP handler.
 - `server.mjs` — local static app server, local prototype API, `/api/config`, `/api/gallery`, `/api/health`, and local `/mcp` endpoint (supports `SHOWSPACE_DATA_DIR` for tests).
 - `mcp-server.mjs` — optional stdio MCP bridge over the REST API.
-- `app.js` — magic-link PKCE sign-in, session refresh, OAuth consent gate with pending-request resume after magic-link sign-in, lazy real gallery previews, uploads, OAuth-first Connect dialog / token manager, publishing with visibility/expiry, review dialog, and keyboard/focus handling.
+- `app.js` — email/password sign-up and sign-in, session refresh, legacy PKCE callback support, OAuth consent gate with pending-request resume after sign-in, lazy real gallery previews, uploads, OAuth-first Connect dialog / token manager, publishing with visibility/expiry, review dialog, and keyboard/focus handling.
 - `index.html` / `styles.css` — ShowSpace workspace shell, sign-in gate, OAuth consent gate, gallery grid, review dialog, sharing options, OAuth-first Connect dialog with Advanced token fallback, and sharing sheet.
-- `tests/` — `node --test` coverage for hosted `/mcp`, OAuth discovery/registration/consent/PKCE/refresh/revocation/cleanup (including the DCR hourly cap and stale-client cleanup), auth/visibility/expiry, tokens, quotas/rate limits (including retained Storage versions), versions/updates, pagination, cleanup, validation, secret guard, local API, local `/mcp`, and stdio (`npm test` runs the secret guard plus 45 tests).
+- `tests/` — `node --test` coverage for hosted `/mcp`, OAuth discovery/registration/consent/PKCE/refresh/revocation/cleanup (including the DCR hourly cap and stale-client cleanup), auth/visibility/expiry, tokens, quotas/rate limits (including retained Storage versions), versions/updates, pagination, cleanup, validation, secret guard, password bootstrap script, local API, local `/mcp`, and stdio (`npm test` runs the secret guard plus 46 tests).
 - `supabase/migrations/` — RLS-protected schema, visibility migration, Storage/version/operations migration, MCP OAuth migration, and production hardening migration (revokes direct prototype access + adds OAuth indexes).
 - `scripts/check-secrets.mjs` — pretest/CI secret guard for tracked files.
 - `scripts/create-api-token.mjs` — CLI fallback for minting a personal MCP token.
+- `scripts/set-password.mjs` — sets or resets a Supabase Auth account password through the admin API without sending email.
 - `scripts/migrate-html-to-storage.mjs` — one-time migration of legacy inline-HTML rows into Storage.
 - `.github/workflows/ci.yml` — Node 20 CI running `npm ci` and `npm test`.
 - `docs/mcp-saas-plan.md` — living implementation plan and decision log.

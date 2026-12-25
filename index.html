@@ -18,13 +18,23 @@
     <p class="eyebrow">Prototype review space</p>
     <h1 id="auth-title">Sign in to ShowSpace</h1>
     <p class="auth-lead">Publish prototypes from Codex, review them safely, and choose who can open each link.</p>
+    <div class="auth-tabs" role="group" aria-label="Account access">
+      <button type="button" class="auth-tab on" id="auth-tab-signin" data-auth-mode="signin" aria-pressed="true">Sign in</button>
+      <button type="button" class="auth-tab" id="auth-tab-signup" data-auth-mode="signup" aria-pressed="false">Create account</button>
+    </div>
     <form id="auth-form" novalidate>
       <label for="auth-email">Email address</label>
       <input id="auth-email" type="email" required autocomplete="email" placeholder="you@company.com">
-      <button class="btn btn-primary" id="auth-submit" type="submit">Email me a sign-in link</button>
+      <label for="auth-password">Password</label>
+      <input id="auth-password" type="password" required autocomplete="current-password" placeholder="Your password">
+      <div class="auth-confirm" id="auth-confirm" hidden>
+        <label for="auth-password-confirm">Confirm password</label>
+        <input id="auth-password-confirm" type="password" autocomplete="new-password" placeholder="Repeat your password" disabled>
+      </div>
+      <button class="btn btn-primary" id="auth-submit" type="submit">Sign in</button>
     </form>
-    <p class="auth-status" id="auth-status" role="status">Enter your email and we’ll send a one-time sign-in link.</p>
-    <p class="auth-note">No password needed. Prototypes you publish start private to your account.</p>
+    <p class="auth-status" id="auth-status" role="status">Use your email and password to sign in.</p>
+    <p class="auth-note">Open sign-up with email and password; prototypes you publish start private to your account. Forgot your password? Ask the ShowSpace owner to reset it.</p>
   </div>
 </section>
 
@@ -172,7 +182,7 @@
 
       <p class="foot-note">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 5 6.2v5.4c0 4 2.9 7.4 7 9.2 4.1-1.8 7-5.2 7-9.2V6.2l-7-3Z"/><path d="m9.2 11.8 2 2 3.6-3.9"/></svg>
-        <span><b>Published prototypes are stored by this ShowSpace instance.</b> Private links open only for you, workspace links need a ShowSpace sign-in, and public links open for anyone with the link.</span>
+        <span><b>Published prototypes are stored by this ShowSpace instance.</b> Private links open only for you, workspace links open for any signed-in ShowSpace account, and public links open for anyone with the link.</span>
       </p>
     </div>
   </main>
@@ -349,7 +359,7 @@ bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
           <label class="share-label" for="visibility">Who can open the link</label>
           <select id="visibility">
             <option value="private" selected>Private — only you</option>
-            <option value="workspace">Signed-in ShowSpace users</option>
+            <option value="workspace">Any ShowSpace account</option>
             <option value="public_link">Anyone with the link</option>
           </select>
           <label class="share-label" for="expires">Link expires (optional)</label>
@@ -413,7 +423,7 @@ bearer_token_env_var = "SHOWSPACE_API_TOKEN"</textarea>
       </div>
       <div class="step">
         <span class="step-n">03</span>
-        <div><b>Publish and choose visibility</b><p>Links start private to your account. Share with signed-in ShowSpace users or anyone with the link, and optionally set an expiration.</p></div>
+        <div><b>Publish and choose visibility</b><p>Links start private to your account. Share with any signed-in ShowSpace account or anyone with the link, and optionally set an expiration.</p></div>
       </div>
     </div>
 
